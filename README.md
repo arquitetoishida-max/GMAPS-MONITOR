@@ -1,7 +1,7 @@
 # GMAPS-MONITOR
 Desktop app to surveil your googlemaps pin, if some mf change it trying to ruin your life.
 
-## Ishida Maps Monitor v2.0.1
+## Ishida Maps Monitor v2.1.0
 
 Aplicativo desktop **Windows 7 SP1, 10 e 11, x64** (requer .NET Framework 4.8, TLS 1.2 e certificados atualizados). Independente de navegadores, WebView, automação web ou PowerShell em execução. A comunicação é HTTPS direto com os endpoints oficiais do Google.
 
@@ -10,10 +10,10 @@ O GitHub Actions (aba **Actions → Windows x64 build**) compila o executável, 
 
 ### Uso
 - Configurações → Acesso Google: cadastrar a chave da **Places API (New)**. Ativar API e faturamento no projeto Google Cloud; consultas são tarifáveis conforme os campos e a franquia. Configure quotas/alertas de orçamento. Nunca grave a chave no Git.
-- Colar os links dos pins, adicionar e confirmar a identificação. Place ID explícito ou correspondência exata de CID pode ser resolvida automaticamente; links ambíguos devem ser confirmados via Identificar pin (busca de candidatos ou Place ID manual).
+- Cole o link e clique **Adicionar este local**. O aplicativo valida o link e consulta a identidade e o nome publicado antes de salvar; pesquisas, mapas genéricos e rotas são recusados. Place ID explícito ou CID correspondente é resolvido automaticamente; links ambíguos de estabelecimentos exigem escolha de candidato ou Place ID confirmado. A lista **Locais cadastrados** permite editar, verificar, salvar referência, copiar o link e excluir.
 - Conferir leitura e clicar Salvar status. A referência não é substituída automaticamente por alterações. Falhas de consulta não são fechamento.
 - Avaliações: total e nota; fotos públicas: amostra de até dez, sem guardar os nomes temporários das fotos. A alteração da amostra pode ser reordenação, e a amostra não representa toda a galeria. Para monitorar fotos de cliente e do proprietário por paginação, o local precisa ter acesso aprovado à Google Business Profile API; informar as credenciais OAuth (escopo business.manage) em Acesso Google e `accounts/ID/locations/ID` em Identificar pin. Verificar o vínculo entre o Place ID e o recurso empresarial antes de confirmar, e salvar nova referência após mudar a origem das fotos.
-- Intervalo de 30 min por padrão, configurável. Sirene: tamanho, raio do brilho, período de pulsação (1 s por padrão), simulação. Em repouso atrás dos aplicativos (padrão), oculta ou por cima. Qualquer alerta ativo passa para frente e fica piscando até reconhecimento.
+- Intervalo de 30 min por padrão, configurável. Sirene: tamanho, raio do brilho, período de pulsação (1 s por padrão), simulação. Em repouso atrás dos aplicativos (padrão), oculta ou por cima. Qualquer alerta ativo passa para frente e fica piscando até reconhecimento. A sirene não recebe cliques nem foco sem Shift; segure Shift e arraste horizontalmente para mudar sua posição, sempre no topo da tela. O painel não fica sempre por cima por padrão.
 - Iniciar com Windows: configurável no instalador e no aplicativo; inicia recolhido. Recolher mantém o gadget ativo; Encerrar monitor pelo menu da bandeja interrompe as consultas.
 - Dados em `%LOCALAPPDATA%\Ishida Maps Monitor`. Chaves e tokens protegidos por DPAPI da conta do usuário. O aplicativo mantém referências e histórico local; não guarda imagens, avaliações individuais nem payloads brutos. Antes de uso, verifique os termos do Google aplicáveis ao armazenamento de informações retornadas pela API (o Place ID é isento das restrições de cache); para uso que exija persistência histórica fora das permissões padrão, verifique a licença com Google Maps Platform.
 - Não envia alterações aos pins. Não funciona com o PC desligado. Não depende de navegador nem tenta contornar os controles de acesso do serviço.

@@ -37,6 +37,12 @@ public class MapsApi{
   Match m=Regex.Match(Uri.UnescapeDataString(url),@"!1s0x[0-9a-fA-F]+:0x([0-9a-fA-F]+)");
   if(m.Success&&ulong.TryParse(m.Groups[1].Value,NumberStyles.HexNumber,CultureInfo.InvariantCulture,out val))return val.ToString(CultureInfo.InvariantCulture);return "";
  }
+ public static bool IsSpecificPlaceLink(string url){
+  if(!Util.ValidLink(url))return false;
+  if(PlaceIdFromLink(url)!=""||Cid(url)!="")return true;
+  Uri u;if(!Uri.TryCreate(url,UriKind.Absolute,out u))return false;
+  return Regex.IsMatch(u.AbsolutePath,@"/maps/place/[^/]+");
+ }
  public static string SearchText(string url){
   Uri u;if(!Uri.TryCreate(url,UriKind.Absolute,out u))return "";
   Match m=Regex.Match(u.AbsolutePath,@"/maps/place/([^/]+)");if(m.Success)return Uri.UnescapeDataString(m.Groups[1].Value.Replace("+"," "));
