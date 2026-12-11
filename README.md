@@ -1,12 +1,12 @@
 # GMAPS-MONITOR
 Desktop app to surveil your googlemaps pin, if some mf change it trying to ruin your life.
 
-## Ishida Maps Monitor v2.0
+## Ishida Maps Monitor v2.0.1
 
 Aplicativo desktop **Windows 7 SP1, 10 e 11, x64** (requer .NET Framework 4.8, TLS 1.2 e certificados atualizados). Independente de navegadores, WebView, automação web ou PowerShell em execução. A comunicação é HTTPS direto com os endpoints oficiais do Google.
 
 ### Instalação
-O GitHub Actions (aba **Actions → Windows x64 build**) compila o executável, roda os testes e gera `IshidaMapsMonitor_Setup.exe` e `IshidaMapsMonitor.exe` no artefato `IshidaMapsMonitor-Windows-x64`. O instalador registra o aplicativo para o usuário atual, cria atalhos e suporta desinstalação. O executável não é assinado digitalmente. O Windows 7 exige SP1 e .NET Framework 4.8 instalado previamente.
+O GitHub Actions (aba **Actions → Windows x64 build**) compila o executável, roda os testes e gera `IshidaMapsMonitor_Setup.exe` e `IshidaMapsMonitor.exe` no artefato `IshidaMapsMonitor-Windows-x64`. O instalador usa por padrão `C:\Program Files\Ishida Maps Monitor` (64 bits), solicita permissão de administrador, cria atalhos e suporta desinstalação. As referências, credenciais, preferências e opção de iniciar com Windows permanecem individuais por usuário. O executável não é assinado digitalmente. O Windows 7 exige SP1 e .NET Framework 4.8 instalado previamente.
 
 ### Uso
 - Configurações → Acesso Google: cadastrar a chave da **Places API (New)**. Ativar API e faturamento no projeto Google Cloud; consultas são tarifáveis conforme os campos e a franquia. Configure quotas/alertas de orçamento. Nunca grave a chave no Git.
