@@ -95,9 +95,27 @@ public class MapsApi{
   // The public API only returns a sample. Never persist expiring photo resource names.
   var samples=Items(d,"photos");var fingerprints=new List<string>();
   foreach(object o in samples){var p=Dict(o);var authors=new List<string>();foreach(object a in Items(p,"authorAttributions")){var ad=Dict(a);authors.Add(Get(ad,"uri")+"|"+Get(ad,"displayName"));}authors.Sort(StringComparer.Ordinal);fingerprints.Add(Util.Hash(Get(p,"widthPx")+"x"+Get(p,"heightPx")+"|"+String.Join(";",authors.ToArray())));}
-  fingerprints.Sort(StringComparer.Ordinal);s.PhotoMode="PUBLIC_SAMPLE";s.PhotoCount=samples.Count.ToString(CultureInfo.InvariantCulture);s.PhotoSample=String.Join("|",fingerprints.Distinct().ToArray());
+  fingerprints.Sort(StringComparer.Ordinal);s.PhotoMode="PUBLIC_SAMPLE";s.PhotoCount=d.ContainsKey("photos")?samples.Count.ToString(CultureInfo.InvariantCulture):"";s.PhotoSample=String.Join("|",fingerprints.Distinct().ToArray());
+  if(!String.IsNullOrEmpty(business))try{VerifyBusinessIdentity(business,id);}catch(Exception e){s.PhotoMode="GBP";s.PhotoCount="";s.PhotoSample="";s.PhotoError=e.Message;s.ReviewError=e.Message;return s;}
   if(!String.IsNullOrEmpty(business))try{List<string> photos=BusinessPhotos(business);s.PhotoMode="GBP";s.PhotoCount=photos.Count.ToString(CultureInfo.InvariantCulture);s.PhotoSample=String.Join("|",photos.ToArray());}catch(Exception e){s.PhotoMode="GBP";s.PhotoCount="";s.PhotoSample="";s.PhotoError=e.Message;}
+  if(!String.IsNullOrEmpty(business))try{s.ReviewStars=BusinessReviews(business);}catch(Exception e){s.ReviewError=e.Message;}
   return s;
+ }
+ void VerifyBusinessIdentity(string resource,string id){
+  if(!Regex.IsMatch(resource,@"^accounts/\d+/locations/\d+$"))throw new Exception("Recurso empresarial inválido.");
+  string loc=resource.Substring(resource.IndexOf("/locations/")+1);
+  var record=Request("https://mybusinessbusinessinformation.googleapis.com/v1/"+loc+"?readMask=metadata","GET",null,"",Token(),false);
+  if(Get(Obj(record,"metadata"),"placeId")!=id)throw new Exception("O perfil empresarial não corresponde ao Place ID público.");
+ }
+ Dictionary<string,int> BusinessReviews(string resource){
+  if(!Regex.IsMatch(resource,@"^accounts/\d+/locations/\d+$"))throw new Exception("Recurso empresarial inválido.");
+  Dictionary<string,int> found=new Dictionary<string,int>();string page="";HashSet<string> tokens=new HashSet<string>();int pages=0;
+  do{
+   if(++pages>500)throw new Exception("Limite de segurança na paginação de avaliações.");
+   var d=Request("https://mybusiness.googleapis.com/v4/"+resource+"/reviews?pageSize=50"+(page==""?"":"&pageToken="+U(page)),"GET",null,"",Token(),false);
+   foreach(object o in Items(d,"reviews")){var item=Dict(o);string id=Get(item,"reviewId");string rating=Get(item,"starRating");int stars=Array.IndexOf(new string[]{"ONE","TWO","THREE","FOUR","FIVE"},rating)+1;if(id==""||stars<1)throw new Exception("Avaliação retornada sem identidade ou nota válida.");found[Util.Hash(id)]=stars;}
+   page=Get(d,"nextPageToken");if(page!=""&&!tokens.Add(page))throw new Exception("Paginação de avaliações repetida.");
+  }while(page!="");return found;
  }
  string Token(){
   if(access!=""&&DateTime.UtcNow<expiry)return access;

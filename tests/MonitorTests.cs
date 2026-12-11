@@ -35,6 +35,11 @@ namespace IshidaMonitor {
    Shot c=new Shot(){Status="OPERATIONAL",Reviews="10",PhotoMode="PUBLIC_SAMPLE",PhotoCount="10",PhotoSample="beta"};
    Eq(Util.Delta(a,c),"");
    Eq(Util.Status(b),"FECHADO PERMANENTE");
+   Pin p1=new Pin(){Minutes=30},p2=new Pin(){Minutes=120};DateTime now=new DateTime(2026,1,1,0,0,0,DateTimeKind.Utc);
+   Util.SetNext(p1,now,60);Util.SetNext(p2,now,60);Yes(Util.Due(p1,now.AddMinutes(31)));Yes(!Util.Due(p2,now.AddMinutes(31)));Yes(Util.Interval(new Pin(),60)==60);
+   Shot first=new Shot(){Status="OPERATIONAL",Reviews="1",Rating="4",ReviewStars=new Dictionary<string,int>{{"a",4}}};
+   Shot second=new Shot(){Status="OPERATIONAL",Reviews="2",Rating="4.5",ReviewStars=new Dictionary<string,int>{{"a",4},{"b",5}}};
+   Yes(Util.FiveStarOnly(first,second));Yes(Util.Delta(first,second).Contains("5 estrela"));Yes(Util.Json.Deserialize<Shot>(Util.Json.Serialize(second)).ReviewStars["b"]==5);second.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(first,second));second.Status="OPERATIONAL";second.ReviewStars["b"]=4;Yes(!Util.FiveStarOnly(first,second));second.ReviewStars=null;Yes(!Util.FiveStarOnly(first,second));
    Console.WriteLine("All monitor tests passed.");
    return 0;
   }

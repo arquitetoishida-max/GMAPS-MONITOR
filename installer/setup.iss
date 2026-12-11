@@ -1,5 +1,5 @@
 ﻿#define AppName "Ishida Maps Monitor"
-#define AppVersion "2.1.1"
+#define AppVersion "2.2.0"
 [Setup]
 AppId={{65CF9DCC-71FB-49F2-8311-14F671F7494F}
 AppName={#AppName}
