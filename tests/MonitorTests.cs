@@ -22,6 +22,7 @@ namespace IshidaMonitor {
    Yes(!MapsApi.IsSpecificPlaceLink("https://www.google.com/maps/search/arquitetura"));
    Yes(!MapsApi.IsSpecificPlaceLink("https://www.google.com/maps/dir/a/b"));
    Yes(!new Settings().AlwaysOnTop);
+   Settings legacy=new Settings(){AlwaysOnTop=true,LampIdle="Above"};legacy.NormalizeUiRules();Yes(!legacy.AlwaysOnTop);Eq(legacy.LampIdle,"Behind");
    using(Lamp lamp=new Lamp()){
     var prop=typeof(Lamp).GetProperty("CreateParams",BindingFlags.NonPublic|BindingFlags.Instance);
     var cp=(CreateParams)prop.GetValue(lamp,null);Yes((cp.ExStyle&0x08000000)!=0);Yes((cp.ExStyle&0x20)!=0);

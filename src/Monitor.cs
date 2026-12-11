@@ -29,6 +29,7 @@ public class Pin {
 public class Settings {
  public int Minutes=30, Glow=55,LampSize=44; public string LampIdle="Behind",ApiKey="",ClientId="",ClientSecret="",RefreshToken=""; public decimal Blink=1; public bool Startup=false,AlwaysOnTop=false,Compact=false;
  public int Left=-1, Top=-1,LampX=-1,UiRevision=0; public List<Pin> Pins=new List<Pin>();
+ public void NormalizeUiRules(){AlwaysOnTop=false;LampIdle="Behind";UiRevision=2;}
 }
 public static class Util {
  public static JavaScriptSerializer Json { get { JavaScriptSerializer j=new JavaScriptSerializer(); j.MaxJsonLength=16000000; return j; } }
@@ -85,7 +86,7 @@ public class Lamp : Form {
  public Lamp(){
   FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;BackColor=Color.Black;StartPosition=FormStartPosition.Manual;DoubleBuffered=true;Cursor=Cursors.SizeWE;
   Text="Ishida Maps Monitor — Alarme";
-  shiftTimer.Interval=75;shiftTimer.Tick+=delegate{CheckShift();};
+  shiftTimer.Interval=35;shiftTimer.Tick+=delegate{CheckShift();};
   VisibleChanged+=delegate{if(Visible){shiftTimer.Start();CheckShift();Render();}else{shiftTimer.Stop();EndDrag();SetShift(false);layer=-1;}};
   FormClosed+=delegate{shiftTimer.Dispose();};
  }
@@ -93,7 +94,7 @@ public class Lamp : Form {
  protected override CreateParams CreateParams{get{CreateParams c=base.CreateParams;c.ExStyle|=EX_NOACTIVATE|0x80|0x00080000|EX_TRANSPARENT;return c;}}
  protected override void WndProc(ref Message m){
   if(m.Msg==0x21){m.Result=new IntPtr(3);return;}
-  if(m.Msg==0x84&&!shift){m.Result=new IntPtr(-1);return;}
+  if(m.Msg==0x84){CheckShift();if(!shift){m.Result=new IntPtr(-1);return;}}
   base.WndProc(ref m);
  }
  [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
@@ -103,16 +104,16 @@ public class Lamp : Form {
  void CheckShift(){SetShift((GetAsyncKeyState(0x10)&0x8000)!=0);}
  void SetShift(bool value){
   if(shift==value)return;shift=value;if(!shift)EndDrag();
-  if(IsHandleCreated){long flags=GetWindowLongPtr(Handle,-20).ToInt64();flags=shift?flags&~EX_TRANSPARENT:flags|EX_TRANSPARENT;SetWindowLongPtr(Handle,-20,new IntPtr(flags));}
+  if(IsHandleCreated){long flags=GetWindowLongPtr(Handle,-20).ToInt64();flags=shift?flags&~EX_TRANSPARENT:flags|EX_TRANSPARENT;SetWindowLongPtr(Handle,-20,new IntPtr(flags));SetWindowPos(Handle,IntPtr.Zero,0,0,0,0,0x0001|0x0002|0x0004|0x0010|0x0020|0x0200);}
  }
- protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);if(shift&&e.Button==MouseButtons.Left){dragging=true;dragOffset=Cursor.Position.X-CenterX;Capture=true;}}
- protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);if(dragging&&shift){int old=CenterX;center=Cursor.Position.X-dragOffset;Place();if(old!=CenterX)Render();}}
+ protected override void OnMouseDown(MouseEventArgs e){base.OnMouseDown(e);CheckShift();if(shift&&e.Button==MouseButtons.Left){dragging=true;dragOffset=Cursor.Position.X-CenterX;Capture=true;}}
+ protected override void OnMouseMove(MouseEventArgs e){base.OnMouseMove(e);CheckShift();if(dragging&&shift){int old=CenterX;center=Cursor.Position.X-dragOffset;Place();if(old!=CenterX)Render();}}
  protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);if(e.Button==MouseButtons.Left)EndDrag();}
  protected override void OnMouseCaptureChanged(EventArgs e){base.OnMouseCaptureChanged(e);if(dragging&&!Capture)EndDrag();}
  void EndDrag(){if(!dragging)return;dragging=false;Capture=false;if(PositionCommitted!=null)PositionCommitted(this,EventArgs.Empty);}
  public int CenterX{get{return center;}}
  public void SetCenter(int x){center=x;if(configured)Place();}
- void Place(){Rectangle r=Screen.PrimaryScreen.Bounds;int w=Width,half=w/2;if(center<r.Left||center>=r.Right)center=r.Right-177;center=Math.Max(r.Left+half,Math.Min(r.Right-(w-half),center));Point p=new Point(center-half,r.Top);if(Location!=p)Location=p;}
+ void Place(){Rectangle r=Screen.PrimaryScreen.Bounds;int w=Width,half=w/2;if(center<r.Left||center>=r.Right)center=r.Right-177;center=Math.Max(r.Left+half,Math.Min(r.Right-(w-half),center));Point p=new Point(center-half,r.Top);if(Location!=p){if(IsHandleCreated)SetWindowPos(Handle,IntPtr.Zero,p.X,p.Y,0,0,0x0001|0x0004|0x0010|0x0200);else Location=p;}}
  public void Set(int g,int sz,bool on){
   bool resize=!configured||glow!=g||size!=sz;bool repaint=resize||lit!=on;glow=g;size=sz;lit=on;configured=true;
   if(resize){int w=Math.Max(sz+12,g*2+12);Size=new Size(w,Math.Max(sz+8,g+sz/2+8));Place();}
@@ -152,10 +153,10 @@ public class MainForm : Form{
  DateTime due=DateTime.Now;bool running=false,sim=false,lit=true,exit=false,loaded=false,validating=false;bool apiConfigured=false;Button add,save,del,all,ack,settings,open,locations; event Action LocationsChanged;
  public MainForm(bool autoStart){
   cfg=Util.Load();cfg.Minutes=Math.Max(1,Math.Min(1440,cfg.Minutes));cfg.Glow=Math.Max(10,Math.Min(150,cfg.Glow));cfg.LampSize=Math.Max(24,Math.Min(160,cfg.LampSize));cfg.Blink=Math.Max(.2M,Math.Min(10M,cfg.Blink));
-  if(cfg.UiRevision<1){cfg.AlwaysOnTop=false;cfg.UiRevision=1;}apiConfigured=Util.Unprotect(cfg.ApiKey)!="";lamp.SetCenter(cfg.LampX);
+  cfg.NormalizeUiRules();apiConfigured=Util.Unprotect(cfg.ApiKey)!="";lamp.SetCenter(cfg.LampX);
   if(autoStart)cfg.Compact=true;
   try{using(RegistryKey k=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")){cfg.Startup=k!=null&&k.GetValue("IshidaMapsMonitor")!=null;}}catch{}
-  Text="ISHIDA MAPS MONITOR";Icon=Util.AppIcon;Font=new Font("Segoe UI",9);BackColor=Color.FromArgb(241,244,247);Size=new Size(620,450);MinimumSize=new Size(520,380);TopMost=cfg.AlwaysOnTop;
+  Text="ISHIDA MAPS MONITOR";Icon=Util.AppIcon;Font=new Font("Segoe UI",9);BackColor=Color.FromArgb(241,244,247);Size=new Size(620,450);MinimumSize=new Size(520,380);TopMost=false;
   StartPosition=FormStartPosition.Manual;Rectangle wa=Screen.PrimaryScreen.WorkingArea;
   Location=cfg.Left<0?new Point(wa.Right-Width-12,wa.Top+46):new Point(cfg.Left,cfg.Top);
   if(!Screen.GetWorkingArea(this).IntersectsWith(Bounds))Location=new Point(wa.Right-Width-12,wa.Top+46);
@@ -180,7 +181,7 @@ public class MainForm : Form{
   ack=Btn("Desativar alarme",delegate{Acknowledge();});settings=Btn("Configurações",delegate{Config();});Button mini=Btn("Recolher",delegate{Collapse();});bottom.Controls.AddRange(new Control[]{ack,settings,mini});root.Controls.Add(bottom,0,5);
   clock.Dock=DockStyle.Fill;clock.ForeColor=Color.FromArgb(65,82,94);clock.TextAlign=ContentAlignment.MiddleLeft;root.Controls.Add(clock,0,6);
   tray=new NotifyIcon();tray.Icon=Util.AppIcon;tray.Visible=true;tray.Text="Ishida Maps Monitor";ContextMenuStrip menu=new ContextMenuStrip();menu.Items.Add("Abrir painel",null,delegate{Restore();});menu.Items.Add("Verificar agora",null,delegate{Scan(true);});menu.Items.Add("Locais cadastrados",null,delegate{Restore();ShowLocations();});menu.Items.Add("Desativar alarme",null,delegate{Acknowledge();});menu.Items.Add("Configurações",null,delegate{Restore();Config();});menu.Items.Add("Encerrar monitor",null,delegate{exit=true;Close();});tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate{Restore();};tray.BalloonTipClicked+=delegate{Restore();};
-  badge.FormBorderStyle=FormBorderStyle.None;badge.ShowInTaskbar=false;badge.TopMost=cfg.AlwaysOnTop;badge.BackColor=Color.FromArgb(30,53,69);badge.Size=new Size(245,44);badge.StartPosition=FormStartPosition.Manual;badge.Location=new Point(wa.Right-257,wa.Top+45);badge.Cursor=Cursors.Hand;
+  badge.FormBorderStyle=FormBorderStyle.None;badge.ShowInTaskbar=false;badge.TopMost=false;badge.BackColor=Color.FromArgb(30,53,69);badge.Size=new Size(245,44);badge.StartPosition=FormStartPosition.Manual;badge.Location=new Point(wa.Right-257,wa.Top+45);badge.Cursor=Cursors.Hand;
   PictureBox mark=new PictureBox();mark.Image=Util.AppIcon.ToBitmap();mark.SizeMode=PictureBoxSizeMode.Zoom;mark.Size=new Size(36,36);mark.Location=new Point(4,4);mark.Click+=delegate{Restore();};badge.Controls.Add(mark);
   badgeText.ForeColor=Color.White;badgeText.Font=new Font("Segoe UI",9,FontStyle.Bold);badgeText.TextAlign=ContentAlignment.MiddleLeft;badgeText.SetBounds(44,0,200,44);badgeText.Cursor=Cursors.Hand;badgeText.Click+=delegate{Restore();};badge.Controls.Add(badgeText);badge.Click+=delegate{Restore();};badge.FormClosing+=delegate(object o,FormClosingEventArgs e){if(!exit&&e.CloseReason==CloseReason.UserClosing){e.Cancel=true;Restore();}};
   lamp.PositionCommitted+=delegate{cfg.LampX=lamp.CenterX;Persist();};blink.Interval=500;blink.Tick+=delegate{lit=!lit;lamp.Set(cfg.Glow,cfg.LampSize,lit);};
@@ -376,7 +377,7 @@ public class MainForm : Form{
  void UpdateAlarm(){
   bool active=sim;foreach(Pin p in cfg.Pins)if(p.Alert)active=true;
   if(active){int interval=Math.Max(100,(int)(cfg.Blink*500));if(blink.Interval!=interval)blink.Interval=interval;if(!blink.Enabled)lit=true;lamp.Set(cfg.Glow,cfg.LampSize,lit);if(!lamp.Visible)lamp.Show();lamp.Layer(true);if(!blink.Enabled)blink.Start();}
-  else{if(blink.Enabled)blink.Stop();if(cfg.LampIdle=="Hidden"){if(lamp.Visible)lamp.Hide();}else{lamp.Set(cfg.Glow,cfg.LampSize,false);if(!lamp.Visible)lamp.Show();lamp.Layer(cfg.LampIdle=="Above");}}
+  else{if(blink.Enabled)blink.Stop();lamp.Set(cfg.Glow,cfg.LampSize,false);if(!lamp.Visible)lamp.Show();lamp.Layer(false);}
   string text=active?"  ALARME ATIVO — VERIFIQUE OS PINS":"  VIGILÂNCIA DOS PINS";if(banner.Text!=text)banner.Text=text;Color color=active?Color.Firebrick:Color.FromArgb(30,53,69);if(banner.BackColor!=color)banner.BackColor=color;UpdateBadge();
  }
  void Config(){
@@ -387,18 +388,17 @@ public class MainForm : Form{
    NumericUpDown freq=new NumericUpDown(){Minimum=.2M,Maximum=10,DecimalPlaces=1,Increment=.1M,Value=cfg.Blink};
    NumericUpDown glow=new NumericUpDown(){Minimum=10,Maximum=150,Value=cfg.Glow};
    NumericUpDown sz=new NumericUpDown(){Minimum=24,Maximum=160,Value=cfg.LampSize};
-   ComboBox idle=new ComboBox(){DropDownStyle=ComboBoxStyle.DropDownList,Dock=DockStyle.Fill};idle.Items.AddRange(new object[]{"Atrás dos aplicativos","Oculta","Sobre os aplicativos"});idle.SelectedIndex=cfg.LampIdle=="Hidden"?1:cfg.LampIdle=="Above"?2:0;
    p.Controls.Add(new Label(){Text="Intervalo de consulta (min)",AutoSize=true},0,0);p.Controls.Add(min,1,0);
    p.Controls.Add(new Label(){Text="Período do pisca (segundos)",AutoSize=true},0,1);p.Controls.Add(freq,1,1);
    p.Controls.Add(new Label(){Text="Tamanho do brilho (px)",AutoSize=true},0,2);p.Controls.Add(glow,1,2);
    p.Controls.Add(new Label(){Text="Tamanho da sirene (px)",AutoSize=true},0,3);p.Controls.Add(sz,1,3);
-   p.Controls.Add(new Label(){Text="Sirene em espera",AutoSize=true},0,4);p.Controls.Add(idle,1,4);
+   p.Controls.Add(new Label(){Text="Repouso: sirene atrás das janelas",AutoSize=true},0,4);
    CheckBox startup=new CheckBox(){Text="Iniciar com Windows",Checked=cfg.Startup,AutoSize=true};p.Controls.Add(startup,0,5);
-   CheckBox top=new CheckBox(){Text="Painel sempre por cima",Checked=cfg.AlwaysOnTop,AutoSize=true};p.Controls.Add(top,0,6);
+   p.Controls.Add(new Label(){Text="Alarme: somente a sirene fica por cima",AutoSize=true},0,6);
    Button test=Btn("Simular alarme",delegate{cfg.Blink=freq.Value;cfg.Glow=(int)glow.Value;cfg.LampSize=(int)sz.Value;sim=!sim;UpdateAlarm();});p.Controls.Add(test,0,7);
    Button access=Btn("Acesso Google",delegate{GoogleConfig();});p.Controls.Add(access,0,8);
    Button ok=Btn("Salvar",delegate{
-    cfg.Minutes=(int)min.Value;cfg.Blink=freq.Value;cfg.Glow=(int)glow.Value;cfg.LampSize=(int)sz.Value;cfg.LampIdle=idle.SelectedIndex==1?"Hidden":idle.SelectedIndex==2?"Above":"Behind";cfg.AlwaysOnTop=top.Checked;TopMost=top.Checked;badge.TopMost=top.Checked;
+    cfg.Minutes=(int)min.Value;cfg.Blink=freq.Value;cfg.Glow=(int)glow.Value;cfg.LampSize=(int)sz.Value;cfg.NormalizeUiRules();
     try{using(RegistryKey k=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")){if(startup.Checked){k.SetValue("IshidaMapsMonitor",((char)34)+Util.Exe+((char)34)+" --startup");}else k.DeleteValue("IshidaMapsMonitor",false);}cfg.Startup=startup.Checked;}catch(Exception ex){MessageBox.Show(ex.Message);}
     due=DateTime.Now;accepted=true;Persist();UpdateAlarm();f.Close();
    });p.Controls.Add(ok,1,8);p.Controls.Add(new Label(){Text="Shift + arrastar: mover sirene no topo",AutoSize=true},0,9);
