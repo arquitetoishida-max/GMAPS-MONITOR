@@ -1,7 +1,7 @@
 # GMAPS-MONITOR
 Desktop app to surveil your googlemaps pin, if some mf change it trying to ruin your life.
 
-## Ishida Maps Monitor v2.2.1
+## Ishida Maps Monitor v2.2.2
 
 Aplicativo desktop **Windows 7 SP1, 10 e 11, x64** (requer .NET Framework 4.8, TLS 1.2 e certificados atualizados). Independente de navegadores, WebView, automação web ou PowerShell em execução. A comunicação é HTTPS direto com os endpoints oficiais do Google.
 
@@ -13,8 +13,8 @@ O GitHub Actions (aba **Actions → Windows x64 build**) compila o executável, 
 - Cole o link e clique **Adicionar este local**. O aplicativo valida o link e consulta a identidade e o nome publicado antes de salvar; pesquisas, mapas genéricos e rotas são recusados. Place ID explícito ou CID correspondente é resolvido automaticamente; links ambíguos de estabelecimentos exigem escolha de candidato ou Place ID confirmado. A lista **Locais cadastrados** permite editar, verificar, salvar referência, copiar o link e excluir.
 - Conferir leitura e clicar Salvar status. A referência não é substituída automaticamente por alterações. Falhas de consulta não são fechamento.
 - Avaliações: total e nota; fotos públicas: amostra de até dez, sem guardar os nomes temporários das fotos. A alteração da amostra pode ser reordenação, e a amostra não representa toda a galeria. Para monitorar fotos de cliente e do proprietário por paginação, o local precisa ter acesso aprovado à Google Business Profile API; informar as credenciais OAuth (escopo business.manage) em Acesso Google e `accounts/ID/locations/ID` em Identificar pin. Verificar o vínculo entre o Place ID e o recurso empresarial antes de confirmar, e salvar nova referência após mudar a origem das fotos.
-- Intervalo independente em Editar local; o intervalo global é o padrão dos novos pins. Próxima consulta persistida por local. O painel de alterações mostra todos os pins afetados. Verde somente para nova avaliação confirmada de cinco estrelas via Perfil Empresarial (OAuth e recurso empresarial), sem mudança adversa; vermelho para outros alertas. Sirene: tamanho, raio do brilho, período de pulsação (1 s por padrão), simulação. Em repouso, a sirene permanece sempre atrás dos aplicativos. Somente a sirene passa para frente quando há um alerta ativo e pisca até reconhecimento. A sirene não recebe cliques nem foco sem Shift; mantenha Shift pressionado durante o arrasto horizontal para mudar sua posição, sempre no topo da tela. O painel e o gadget têm sobreposição normal do Windows, nunca são topmost.
-- Iniciar com Windows: configurável no instalador e no aplicativo; inicia recolhido. Recolher mantém o gadget ativo; Encerrar monitor pelo menu da bandeja interrompe as consultas.
+- Intervalo independente em Editar local; o intervalo global é o padrão dos novos pins. Próxima consulta persistida por local. O painel de alterações mostra todos os pins afetados. Verde somente para nova avaliação confirmada de cinco estrelas via Perfil Empresarial (OAuth e recurso empresarial), sem mudança adversa; vermelho para outros alertas. Sirene: tamanho, raio do brilho, período de pulsação (1 s por padrão), simulação. Em repouso, a sirene permanece sempre atrás dos aplicativos. Somente a sirene passa para frente quando há um alerta ativo e pisca até reconhecimento. A sirene não recebe cliques nem foco sem Shift; mantenha Shift pressionado durante o arrasto horizontal para mudar sua posição, sempre no topo da tela. O painel tem sobreposição normal do Windows, nunca são topmost.
+- Iniciar com Windows: configurável no instalador e no aplicativo; inicia recolhido. Recolher mantém as consultas, a sirene e o ícone da bandeja ativos, sem retângulo na área de trabalho; Encerrar monitor pelo menu da bandeja interrompe as consultas.
 - Dados em `%LOCALAPPDATA%\Ishida Maps Monitor`. Chaves e tokens protegidos por DPAPI da conta do usuário. O aplicativo mantém referências e histórico local; não guarda imagens, textos de avaliações nem payloads brutos; registra identificadores de avaliações em hash e suas notas quando disponível o acesso empresarial. Antes de uso, verifique os termos do Google aplicáveis ao armazenamento de informações retornadas pela API (o Place ID é isento das restrições de cache); para uso que exija persistência histórica fora das permissões padrão, verifique a licença com Google Maps Platform.
 - Não envia alterações aos pins. Não funciona com o PC desligado. Não depende de navegador nem tenta contornar os controles de acesso do serviço.
 
@@ -32,4 +32,7 @@ No Windows x64 com .NET Framework 4.8, execute `powershell -File build.ps1`. Par
 ### v2.2.1
 - O botão **Intervalo deste local** altera somente o pin selecionado. Configurações define apenas o padrão de novos locais.
 - A versão consta no título, na janela Sobre / versão e nas propriedades do executável e instalador.
-- Fechar (X) ou Encerrar termina todo o monitor, cancela consultas em andamento e remove sirene, gadget e ícone da bandeja. Recolher ou minimizar continua o monitoramento. O encerramento de sessão do Windows não é bloqueado.
+- Fechar (X) ou Encerrar termina todo o monitor, cancela consultas em andamento e remove sirene e ícone da bandeja. Recolher ou minimizar continua o monitoramento. O encerramento de sessão do Windows não é bloqueado.
+
+### v2.2.2
+- Removido o retângulo de monitoramento da área de trabalho. Recolher mantém somente a sirene e o ícone da bandeja, pelo qual se abre novamente o painel.

@@ -23,9 +23,9 @@ using System.Reflection;
 [assembly: AssemblyDescription("Monitor independente de locais no Google Maps")]
 [assembly: AssemblyCompany("Ishida")]
 [assembly: AssemblyProduct("Ishida Maps Monitor")]
-[assembly: AssemblyVersion("2.2.1.0")]
-[assembly: AssemblyFileVersion("2.2.1.0")]
-[assembly: AssemblyInformationalVersion("2.2.1")]
+[assembly: AssemblyVersion("2.2.2.0")]
+[assembly: AssemblyFileVersion("2.2.2.0")]
+[assembly: AssemblyInformationalVersion("2.2.2")]
 
 namespace IshidaMonitor {
 public class Shot {
@@ -105,11 +105,6 @@ public static class Util {
  }
  public static string Status(Shot s){if(s==null)return "SEM LEITURA";if(s.Status=="CLOSED_PERMANENTLY")return "FECHADO PERMANENTE";if(s.Status=="CLOSED_TEMPORARILY")return "FECHADO TEMPORÁRIO";if(s.Status=="OPERATIONAL")return "OPERACIONAL";return "INDETERMINADO";}
 }
-public class PassiveBadge : Form {
- protected override bool ShowWithoutActivation{get{return true;}}
- protected override CreateParams CreateParams{get{CreateParams c=base.CreateParams;c.ExStyle|=0x08000000|0x80;return c;}}
- protected override void WndProc(ref Message m){if(m.Msg==0x21){m.Result=new IntPtr(3);return;}base.WndProc(ref m);}
-}
 public class Lamp : Form {
  bool lit=false,configured=false,shift=false,dragging=false,green=false; int glow,size=44,center=-1,dragOffset; int layer=-1;
  public event EventHandler PositionCommitted;
@@ -181,7 +176,7 @@ public class Lamp : Form {
 }
 public class MainForm : Form{
  Settings cfg; ListView lv=new ListView();TextBox url=new TextBox(),details=new TextBox(),eventsBox=new TextBox();Label banner=new Label(),clock=new Label();
- NotifyIcon tray;Lamp lamp=new Lamp();Form badge=new PassiveBadge();Label badgeText=new Label();System.Windows.Forms.Timer schedule=new System.Windows.Forms.Timer(),blink=new System.Windows.Forms.Timer();
+ NotifyIcon tray;Lamp lamp=new Lamp();System.Windows.Forms.Timer schedule=new System.Windows.Forms.Timer(),blink=new System.Windows.Forms.Timer();
  bool running=false,sim=false,simGreen=false,lampGreen=false,lit=true,loaded=false,validating=false;bool apiConfigured=false;volatile bool exit=false;readonly CancellationTokenSource shutdown=new CancellationTokenSource();Button add,save,del,all,ack,settings,open,locations; event Action LocationsChanged;
  public MainForm(bool autoStart){
   cfg=Util.Load();cfg.Minutes=Math.Max(1,Math.Min(1440,cfg.Minutes));cfg.Glow=Math.Max(10,Math.Min(150,cfg.Glow));cfg.LampSize=Math.Max(24,Math.Min(160,cfg.LampSize));cfg.Blink=Math.Max(.2M,Math.Min(10M,cfg.Blink));
@@ -218,9 +213,6 @@ public class MainForm : Form{
   ack=Btn("Desativar alarme",delegate{Acknowledge();});settings=Btn("Configurações",delegate{Config();});Button mini=Btn("Recolher",delegate{Collapse();});bottom.Controls.AddRange(new Control[]{ack,settings,mini,Btn("Sobre / versão",delegate{About();}),Btn("Encerrar",delegate{Close();})});root.Controls.Add(bottom,0,6);
   clock.Dock=DockStyle.Fill;clock.ForeColor=Color.FromArgb(65,82,94);clock.TextAlign=ContentAlignment.MiddleLeft;root.Controls.Add(clock,0,7);
   tray=new NotifyIcon();tray.Icon=Util.AppIcon;tray.Visible=true;tray.Text="Ishida Maps Monitor v"+Util.Version;ContextMenuStrip menu=new ContextMenuStrip();menu.Items.Add("Abrir painel",null,delegate{Restore();});menu.Items.Add("Verificar agora",null,delegate{Scan(true);});menu.Items.Add("Locais cadastrados",null,delegate{Restore();ShowLocations();});menu.Items.Add("Desativar alarme",null,delegate{Acknowledge();});menu.Items.Add("Configurações",null,delegate{Restore();Config();});menu.Items.Add("Sobre / versão",null,delegate{Restore();About();});menu.Items.Add("Encerrar monitor",null,delegate{Close();});tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate{Restore();};tray.BalloonTipClicked+=delegate{Restore();};
-  badge.FormBorderStyle=FormBorderStyle.None;badge.ShowInTaskbar=false;badge.TopMost=false;badge.BackColor=Color.FromArgb(30,53,69);badge.Size=new Size(245,44);badge.StartPosition=FormStartPosition.Manual;badge.Location=new Point(wa.Right-257,wa.Top+45);badge.Cursor=Cursors.Hand;
-  PictureBox mark=new PictureBox();mark.Image=Util.AppIcon.ToBitmap();mark.SizeMode=PictureBoxSizeMode.Zoom;mark.Size=new Size(36,36);mark.Location=new Point(4,4);mark.Click+=delegate{Restore();};badge.Controls.Add(mark);
-  badgeText.ForeColor=Color.White;badgeText.Font=new Font("Segoe UI",9,FontStyle.Bold);badgeText.TextAlign=ContentAlignment.MiddleLeft;badgeText.SetBounds(44,0,200,44);badgeText.Cursor=Cursors.Hand;badgeText.Click+=delegate{Restore();};badge.Controls.Add(badgeText);badge.Click+=delegate{Restore();};badge.FormClosed+=delegate{if(!exit)Close();};
   lamp.PositionCommitted+=delegate{if(!exit){cfg.LampX=lamp.CenterX;Persist();}};blink.Interval=500;blink.Tick+=delegate{if(exit)return;lit=!lit;lamp.Set(cfg.Glow,cfg.LampSize,lit,lampGreen);};
   schedule.Interval=1000;schedule.Tick+=delegate{Tick();};schedule.Start();
   FormClosing+=delegate{Shutdown();};
@@ -235,7 +227,6 @@ public class MainForm : Form{
   try{Util.Save(cfg);}catch(Exception e){Util.Log("Erro ao encerrar: "+e.Message);}
   tray.Visible=false;ContextMenuStrip menu=tray.ContextMenuStrip;tray.Dispose();if(menu!=null)menu.Dispose();
   if(!lamp.IsDisposed){lamp.Close();lamp.Dispose();}
-  if(!badge.IsDisposed){badge.Close();badge.Dispose();}
   schedule.Dispose();blink.Dispose();
  }
  void About(){
@@ -294,7 +285,7 @@ public class MainForm : Form{
  }
  void RefreshList(){
   SyncList(lv);if(locations!=null){string caption="Locais cadastrados ("+cfg.Pins.Count+")";if(locations.Text!=caption)locations.Text=caption;}
-  ShowDetails();StringBuilder ev=new StringBuilder();foreach(Pin p in cfg.Pins)if(p.AlertText!=""){if(ev.Length>0)ev.AppendLine();ev.AppendLine(p.Label+" — "+(p.Alert?(p.GreenAlert?"5 ESTRELAS":"ALTERAÇÃO"):"Reconhecido; referência não atualizada"));ev.AppendLine(p.AlertText);}string report=ev.Length==0?"Nenhuma alteração pendente.":ev.ToString();if(eventsBox.Text!=report)eventsBox.Text=report;UpdateBadge();if(LocationsChanged!=null)LocationsChanged();
+  ShowDetails();StringBuilder ev=new StringBuilder();foreach(Pin p in cfg.Pins)if(p.AlertText!=""){if(ev.Length>0)ev.AppendLine();ev.AppendLine(p.Label+" — "+(p.Alert?(p.GreenAlert?"5 ESTRELAS":"ALTERAÇÃO"):"Reconhecido; referência não atualizada"));ev.AppendLine(p.AlertText);}string report=ev.Length==0?"Nenhuma alteração pendente.":ev.ToString();if(eventsBox.Text!=report)eventsBox.Text=report;if(LocationsChanged!=null)LocationsChanged();
  }
  void ShowDetails(){
   Pin p=Selected();save.Enabled=p!=null&&p.Current!=null&&p.Error=="";del.Enabled=p!=null;open.Enabled=p!=null;string text=PinDetails(p);if(details.Text!=text)details.Text=text;
@@ -409,12 +400,8 @@ public class MainForm : Form{
    f.ShowDialog(this);
   }
  }
- void Collapse(){if(exit)return;if(cfg.Compact&&!Visible&&badge.Visible)return;cfg.Compact=true;Persist();Hide();UpdateBadge();if(!badge.Visible)badge.Show();}
- void Restore(){if(exit)return;cfg.Compact=false;if(badge.Visible)badge.Hide();if(!Visible)Show();if(WindowState!=FormWindowState.Normal)WindowState=FormWindowState.Normal;Activate();Persist();}
- void UpdateBadge(){int alarms=0,bad=0,unsaved=0;foreach(Pin p in cfg.Pins){if(p.Alert)alarms++;if(p.Error!="")bad++;if(p.Baseline==null)unsaved++;}
-  Color c=alarms>0||sim?(lampGreen?Color.DarkGreen:Color.Firebrick):bad>0?Color.DarkOrange:Color.FromArgb(30,53,69);if(badge.BackColor!=c)badge.BackColor=c;
-  string text="ISHIDA MAPS MONITOR\r\n"+cfg.Pins.Count+" pin(s) • "+(alarms>0||sim?"ALARME":bad>0?"FALHA":unsaved>0?"SEM REFERÊNCIA":"VIGIANDO");if(badgeText.Text!=text)badgeText.Text=text;
- }
+ void Collapse(){if(exit)return;if(cfg.Compact&&!Visible)return;cfg.Compact=true;Persist();Hide();}
+ void Restore(){if(exit)return;cfg.Compact=false;if(WindowState!=FormWindowState.Normal)WindowState=FormWindowState.Normal;if(!Visible)Show();Activate();Persist();}
  void Scan(bool manual=false,Pin only=null){
   if(exit||running||validating||cfg.Pins.Count==0)return;if(!apiConfigured){if(manual)MessageBox.Show("Configure a chave da Places API primeiro.");return;}List<Pin> pins=cfg.Pins.FindAll(delegate(Pin p){return manual?(only==null||only==p):Util.Due(p,DateTime.UtcNow);});if(pins.Count==0)return;running=true;
   string key=Util.Unprotect(cfg.ApiKey),cid=cfg.ClientId,secret=Util.Unprotect(cfg.ClientSecret),refresh=Util.Unprotect(cfg.RefreshToken);
@@ -450,7 +437,7 @@ public class MainForm : Form{
   bool active=sim,red=sim&&!simGreen;foreach(Pin p in cfg.Pins)if(p.Alert){active=true;if(!p.GreenAlert)red=true;}lampGreen=active&&!red;
   if(active){int interval=Math.Max(100,(int)(cfg.Blink*500));if(blink.Interval!=interval)blink.Interval=interval;if(!blink.Enabled)lit=true;lamp.Set(cfg.Glow,cfg.LampSize,lit,lampGreen);if(!lamp.Visible)lamp.Show();lamp.Layer(true);if(!blink.Enabled)blink.Start();}
   else{if(blink.Enabled)blink.Stop();lamp.Set(cfg.Glow,cfg.LampSize,false);if(!lamp.Visible)lamp.Show();lamp.Layer(false);}
-  string text=active?"  ALARME ATIVO — VERIFIQUE OS PINS":"  VIGILÂNCIA DOS PINS";if(banner.Text!=text)banner.Text=text;Color color=active?(lampGreen?Color.DarkGreen:Color.Firebrick):Color.FromArgb(30,53,69);if(banner.BackColor!=color)banner.BackColor=color;UpdateBadge();
+  string text=active?"  ALARME ATIVO — VERIFIQUE OS PINS":"  VIGILÂNCIA DOS PINS";if(banner.Text!=text)banner.Text=text;Color color=active?(lampGreen?Color.DarkGreen:Color.Firebrick):Color.FromArgb(30,53,69);if(banner.BackColor!=color)banner.BackColor=color;
  }
  void Config(){
   int oldGlow=cfg.Glow,oldSize=cfg.LampSize;decimal oldBlink=cfg.Blink;bool accepted=false;

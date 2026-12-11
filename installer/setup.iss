@@ -1,11 +1,11 @@
 ﻿#define AppName "Ishida Maps Monitor"
-#define AppVersion "2.2.1"
+#define AppVersion "2.2.2"
 [Setup]
 AppId={{65CF9DCC-71FB-49F2-8311-14F671F7494F}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Ishida
-VersionInfoVersion=2.2.1.0
+VersionInfoVersion=2.2.2.0
 VersionInfoDescription=Ishida Maps Monitor — Instalador
 VersionInfoCompany=Ishida
 DefaultDirName={autopf}\Ishida Maps Monitor

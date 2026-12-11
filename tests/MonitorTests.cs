@@ -41,7 +41,7 @@ namespace IshidaMonitor {
    long b2=p2.NextUtcTicks,b3=p3.NextUtcTicks;Util.SetPinInterval(p1,15,now);cfg.Minutes=300;
    Yes(p1.Minutes==15&&p2.Minutes==120&&p3.Minutes==60&&p2.NextUtcTicks==b2&&p3.NextUtcTicks==b3);
    Settings saved=Util.Json.Deserialize<Settings>(Util.Json.Serialize(cfg));Yes(saved.Pins[0].Minutes==15&&saved.Pins[1].Minutes==120&&saved.Pins[2].Minutes==60);Yes(saved.Pins[1].NextUtcTicks==b2&&saved.Pins[2].NextUtcTicks==b3);
-   Eq(Util.Version,"2.2.1");
+   Eq(Util.Version,"2.2.2");
    Shot first=new Shot(){Status="OPERATIONAL",Reviews="1",Rating="4",ReviewStars=new Dictionary<string,int>{{"a",4}}};
    Shot second=new Shot(){Status="OPERATIONAL",Reviews="2",Rating="4.5",ReviewStars=new Dictionary<string,int>{{"a",4},{"b",5}}};
    Yes(Util.FiveStarOnly(first,second));Yes(Util.Delta(first,second).Contains("5 estrela"));Yes(Util.Json.Deserialize<Shot>(Util.Json.Serialize(second)).ReviewStars["b"]==5);second.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(first,second));second.Status="OPERATIONAL";second.ReviewStars["b"]=4;Yes(!Util.FiveStarOnly(first,second));second.ReviewStars=null;Yes(!Util.FiveStarOnly(first,second));
@@ -50,13 +50,21 @@ namespace IshidaMonitor {
    try{
     Util.Root=temp;Util.FileName=System.IO.Path.Combine(temp,"monitor.json");Util.AppIcon=SystemIcons.Application;
     using(MainForm form=new MainForm(false)){
-     form.Shown+=delegate{form.BeginInvoke((MethodInvoker)delegate{form.Close();});};
+     form.Shown+=delegate{form.BeginInvoke((MethodInvoker)delegate{
+      var flags=BindingFlags.NonPublic|BindingFlags.Instance;var type=typeof(MainForm);
+      var lamp=(Form)type.GetField("lamp",flags).GetValue(form);
+      var tray=(NotifyIcon)type.GetField("tray",flags).GetValue(form);
+      type.GetMethod("Collapse",flags).Invoke(form,null);
+      Yes(!form.Visible&&lamp.Visible&&tray.Visible);
+      foreach(Form opened in Application.OpenForms)Yes(opened==form||opened==lamp);
+      type.GetMethod("Restore",flags).Invoke(form,null);Yes(form.Visible&&tray.Visible);
+      form.Close();
+     });};
      Application.Run(form);
      Yes(form.IsDisposed);
      var fields=typeof(MainForm);
      Yes((bool)fields.GetField("exit",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form));
      Yes(((Form)fields.GetField("lamp",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form)).IsDisposed);
-     Yes(((Form)fields.GetField("badge",BindingFlags.NonPublic|BindingFlags.Instance).GetValue(form)).IsDisposed);
      Yes(System.IO.File.Exists(Util.FileName));Yes(Application.OpenForms.Count==0);
     }
    }finally{Util.Root=oldRoot;Util.FileName=oldFile;if(System.IO.Directory.Exists(temp))System.IO.Directory.Delete(temp,true);}
