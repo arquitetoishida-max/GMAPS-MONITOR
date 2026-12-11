@@ -286,7 +286,7 @@ public class MainForm : Form{
    Button access=Btn("Acesso Google",delegate{GoogleConfig();});p.Controls.Add(access,0,8);
    Button ok=Btn("Salvar",delegate{
     cfg.Minutes=(int)min.Value;cfg.Blink=freq.Value;cfg.Glow=(int)glow.Value;cfg.LampSize=(int)sz.Value;cfg.LampIdle=idle.SelectedIndex==1?"Hidden":idle.SelectedIndex==2?"Above":"Behind";cfg.AlwaysOnTop=top.Checked;TopMost=top.Checked;badge.TopMost=top.Checked;
-    try{using(RegistryKey k=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")){if(startup.Checked){k.SetValue("IshidaMapsMonitor","""+Util.Exe+"" --startup");}else k.DeleteValue("IshidaMapsMonitor",false);}cfg.Startup=startup.Checked;}catch(Exception ex){MessageBox.Show(ex.Message);}
+    try{using(RegistryKey k=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")){if(startup.Checked){k.SetValue("IshidaMapsMonitor",((char)34)+Util.Exe+((char)34)+" --startup");}else k.DeleteValue("IshidaMapsMonitor",false);}cfg.Startup=startup.Checked;}catch(Exception ex){MessageBox.Show(ex.Message);}
     due=DateTime.Now;accepted=true;Persist();UpdateAlarm();f.Close();
    });p.Controls.Add(ok,1,8);
    f.ShowDialog(this);if(!accepted){cfg.Glow=oldGlow;cfg.LampSize=oldSize;cfg.Blink=oldBlink;}sim=false;UpdateAlarm();
