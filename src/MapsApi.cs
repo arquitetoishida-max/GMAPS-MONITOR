@@ -7,6 +7,7 @@ using System.Net;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Web;
+using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace IshidaMonitor{
@@ -15,9 +16,9 @@ public class Candidate{
  public override string ToString(){return Name+" — "+Address;}
 }
 public class MapsApi{
- readonly string key,clientId,secret,refresh; string access="";DateTime expiry=DateTime.MinValue;
+ readonly string key,clientId,secret,refresh;readonly CancellationToken cancel; string access="";DateTime expiry=DateTime.MinValue;
  const string Base="https://places.googleapis.com/v1/";
- public MapsApi(string k,string c,string s,string r){key=k;clientId=c;secret=s;refresh=r;}
+ public MapsApi(string k,string c,string s,string r,CancellationToken cancellation=default(CancellationToken)){key=k;clientId=c;secret=s;refresh=r;cancel=cancellation;}
  static Dictionary<string,object> Dict(object o){return o as Dictionary<string,object>??new Dictionary<string,object>();}
  static Dictionary<string,object> Obj(Dictionary<string,object>d,string k){object o;return d.TryGetValue(k,out o)?Dict(o):new Dictionary<string,object>();}
  static IList<object> Items(Dictionary<string,object>d,string k){object o;if(d.TryGetValue(k,out o)){IList<object>a=o as IList<object>;if(a!=null)return a;}return new List<object>();}
@@ -54,10 +55,10 @@ public class MapsApi{
  }
  public string ResolveLink(string original){
   if(!Util.ValidLink(original))throw new Exception("Link inválido.");
-  string url=original;for(int i=0;i<8;i++){
+  string url=original;for(int i=0;i<8;i++){cancel.ThrowIfCancellationRequested();
    Uri u=new Uri(url);if(u.Host!="maps.app.goo.gl"&&u.Host!="goo.gl")return url;
-   HttpWebRequest req=(HttpWebRequest)WebRequest.Create(u);req.Method="GET";req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;req.UserAgent="IshidaMapsMonitor/2.0";
-   using(HttpWebResponse res=(HttpWebResponse)req.GetResponse()){
+   HttpWebRequest req=(HttpWebRequest)WebRequest.Create(u);req.Method="GET";req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;req.UserAgent="IshidaMapsMonitor/"+Util.Version;
+   using(cancel.Register(delegate{req.Abort();}))using(HttpWebResponse res=(HttpWebResponse)req.GetResponse()){
     int status=(int)res.StatusCode;string loc=res.Headers["Location"];
     if(status<300||status>=400||String.IsNullOrEmpty(loc))throw new Exception("Link curto não retornou o endereço do pin. Informe o Place ID em Identificar pin.");
     Uri next=new Uri(u,loc);if(!Util.ValidLink(next.AbsoluteUri))throw new Exception("Redirecionamento não é um link do Google Maps.");url=next.AbsoluteUri;
@@ -65,9 +66,10 @@ public class MapsApi{
   }throw new Exception("Muitos redirecionamentos no link.");
  }
  Dictionary<string,object> Request(string url,string method,string body,string mask,string bearer,bool form){
-  HttpWebRequest r=(HttpWebRequest)WebRequest.Create(url);r.Method=method;r.AllowAutoRedirect=false;r.Timeout=20000;r.ReadWriteTimeout=20000;r.UserAgent="IshidaMapsMonitor/2.0";r.Accept="application/json";
+  cancel.ThrowIfCancellationRequested();HttpWebRequest r=(HttpWebRequest)WebRequest.Create(url);r.Method=method;r.AllowAutoRedirect=false;r.Timeout=20000;r.ReadWriteTimeout=20000;r.UserAgent="IshidaMapsMonitor/"+Util.Version;r.Accept="application/json";
   if(url.StartsWith(Base,StringComparison.Ordinal)){if(String.IsNullOrEmpty(key))throw new Exception("Chave da Places API não configurada.");r.Headers["X-Goog-Api-Key"]=key;r.Headers["X-Goog-FieldMask"]=mask;}
   if(!String.IsNullOrEmpty(bearer))r.Headers["Authorization"]="Bearer "+bearer;
+  using(cancel.Register(delegate{r.Abort();})){
   if(body!=null){byte[] b=Encoding.UTF8.GetBytes(body);r.ContentType=form?"application/x-www-form-urlencoded":"application/json; charset=utf-8";r.ContentLength=b.Length;using(Stream st=r.GetRequestStream())st.Write(b,0,b.Length);}
   try{using(HttpWebResponse response=(HttpWebResponse)r.GetResponse())using(StreamReader reader=new StreamReader(response.GetResponseStream(),Encoding.UTF8)){
     return Dict(Util.Json.DeserializeObject(reader.ReadToEnd()));
@@ -75,6 +77,7 @@ public class MapsApi{
    HttpWebResponse h=e.Response as HttpWebResponse;string msg=h==null?"Falha de conexão ("+e.Status+")":"HTTP "+(int)h.StatusCode;
    if(h!=null){using(h){try{using(StreamReader reader=new StreamReader(h.GetResponseStream())){var err=Dict(Util.Json.DeserializeObject(reader.ReadToEnd()));var ge=Obj(err,"error");string stat=Get(ge,"status");if(stat!="")msg+=" "+stat;}}catch{}}}
    throw new Exception(msg+" — verifique acesso, chave, faturamento e internet.");
+  }
   }
  }
  public List<Candidate> Search(string text,string url){

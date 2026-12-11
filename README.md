@@ -1,7 +1,7 @@
 # GMAPS-MONITOR
 Desktop app to surveil your googlemaps pin, if some mf change it trying to ruin your life.
 
-## Ishida Maps Monitor v2.2.0
+## Ishida Maps Monitor v2.2.1
 
 Aplicativo desktop **Windows 7 SP1, 10 e 11, x64** (requer .NET Framework 4.8, TLS 1.2 e certificados atualizados). Independente de navegadores, WebView, automação web ou PowerShell em execução. A comunicação é HTTPS direto com os endpoints oficiais do Google.
 
@@ -28,3 +28,8 @@ No Windows x64 com .NET Framework 4.8, execute `powershell -File build.ps1`. Par
 - https://developers.google.com/maps/documentation/places/web-service/policies
 - https://developers.google.com/my-business/reference/rest/v4/accounts.locations.media.customers/list
 - https://developers.google.com/my-business/reference/rest/v4/accounts.locations.media/list
+
+### v2.2.1
+- O botão **Intervalo deste local** altera somente o pin selecionado. Configurações define apenas o padrão de novos locais.
+- A versão consta no título, na janela Sobre / versão e nas propriedades do executável e instalador.
+- Fechar (X) ou Encerrar termina todo o monitor, cancela consultas em andamento e remove sirene, gadget e ícone da bandeja. Recolher ou minimizar continua o monitoramento. O encerramento de sessão do Windows não é bloqueado.
