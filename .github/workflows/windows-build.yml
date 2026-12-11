@@ -9,10 +9,17 @@ jobs:
   build:
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: main
-          persist-credentials: false
+      - name: Checkout exact commit (SHA-1 or SHA-256 repository)
+        shell: powershell
+        run: |
+          $format = if ($env:GITHUB_SHA.Length -eq 64) { 'sha256' } else { 'sha1' }
+          git init --object-format=$format
+          if ($LASTEXITCODE -ne 0) { throw 'git init failed.' }
+          git remote add origin "https://github.com/$env:GITHUB_REPOSITORY.git"
+          git -c protocol.version=2 fetch --no-tags --depth=1 origin $env:GITHUB_SHA
+          if ($LASTEXITCODE -ne 0) { throw 'git fetch failed.' }
+          git checkout --detach FETCH_HEAD
+          if ($LASTEXITCODE -ne 0) { throw 'git checkout failed.' }
       - name: Install pinned Inno Setup 6.2.2
         shell: powershell
         run: |
