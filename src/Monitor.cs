@@ -297,7 +297,7 @@ public class MainForm : Form{
   validating=true;SetClock("Validando o link do local…");
   string key=Util.Unprotect(cfg.ApiKey),cid=cfg.ClientId,secret=Util.Unprotect(cfg.ClientSecret),refresh=Util.Unprotect(cfg.RefreshToken);
   string existingId=target!=null&&target.Url==link?target.PlaceId:"";
-  Thread t=new Thread(delegate{
+  Thread t=new Thread(delegate(){
    try{
     MapsApi api=new MapsApi(key,cid,secret,refresh);string resolved=api.ResolveLink(link);
     if(!MapsApi.IsSpecificPlaceLink(resolved))throw new Exception("O endereço é uma pesquisa, mapa ou rota, não o link de um estabelecimento.");
