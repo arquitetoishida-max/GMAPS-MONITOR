@@ -20,18 +20,23 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'git fetch failed.' }
           git checkout --detach FETCH_HEAD
           if ($LASTEXITCODE -ne 0) { throw 'git checkout failed.' }
+      - name: Compile desktop app and run tests
+        shell: powershell
+        run: .\build.ps1
       - name: Install pinned Inno Setup 6.2.2
         shell: powershell
         run: |
           $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.2.2.exe'
-          Invoke-WebRequest 'https://files.jrsoftware.org/is/6/innosetup-6.2.2.exe' -OutFile $setup
-          $sig = Get-AuthenticodeSignature $setup
-          if ($sig.Status -ne 'Valid') { throw 'Inno Setup signature is not valid.' }
+          Invoke-WebRequest 'https://github.com/jrsoftware/issrc/releases/download/is-6_2_2/innosetup-6.2.2.exe' -OutFile $setup
+          $hash = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($hash -ne '8117d10d00a2ad33a1390978ea3872861c330e087914410a6377b22c4c5b8563') { throw 'Pinned Inno Setup SHA-256 mismatch.' }
           $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\InnoSetup622' -Wait -PassThru
           if ($p.ExitCode -ne 0) { throw 'Inno Setup installation failed.' }
-      - name: Compile app, run tests and package installer
+      - name: Package installer
         shell: powershell
-        run: .\build.ps1 -Installer -InnoCompiler 'C:\InnoSetup622\ISCC.exe'
+        run: |
+          & 'C:\InnoSetup622\ISCC.exe' installer/setup.iss
+          if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
       - name: Package checksums
         shell: powershell
         run: Get-FileHash dist\IshidaMapsMonitor*.exe -Algorithm SHA256 | Format-Table -AutoSize | Out-File dist\SHA256.txt -Encoding utf8
