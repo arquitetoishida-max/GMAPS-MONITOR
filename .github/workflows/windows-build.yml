@@ -1,0 +1,35 @@
+name: Windows x64 build
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install pinned Inno Setup 6.2.2
+        shell: powershell
+        run: |
+          $setup = Join-Path $env:RUNNER_TEMP 'innosetup-6.2.2.exe'
+          Invoke-WebRequest 'https://files.jrsoftware.org/is/6/innosetup-6.2.2.exe' -OutFile $setup
+          $sig = Get-AuthenticodeSignature $setup
+          if ($sig.Status -ne 'Valid') { throw 'Inno Setup signature is not valid.' }
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/DIR=C:\InnoSetup622' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw 'Inno Setup installation failed.' }
+      - name: Compile app, run tests and package installer
+        shell: powershell
+        run: .\build.ps1 -Installer -InnoCompiler 'C:\InnoSetup622\ISCC.exe'
+      - name: Package checksums
+        shell: powershell
+        run: Get-FileHash dist\IshidaMapsMonitor*.exe -Algorithm SHA256 | Format-Table -AutoSize | Out-File dist\SHA256.txt -Encoding utf8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: IshidaMapsMonitor-Windows-x64
+          path: |
+            dist/IshidaMapsMonitor.exe
+            dist/IshidaMapsMonitor_Setup.exe
+            dist/SHA256.txt
+          if-no-files-found: error

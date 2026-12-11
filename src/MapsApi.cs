@@ -1,0 +1,114 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Net;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Web;
+using System.Web.Script.Serialization;
+
+namespace IshidaMonitor{
+public class Candidate{
+ public string Id="",Name="",Address="",MapsUri="";
+ public override string ToString(){return Name+" — "+Address;}
+}
+public class MapsApi{
+ readonly string key,clientId,secret,refresh; string access="";DateTime expiry=DateTime.MinValue;
+ const string Base="https://places.googleapis.com/v1/";
+ public MapsApi(string k,string c,string s,string r){key=k;clientId=c;secret=s;refresh=r;}
+ static Dictionary<string,object> Dict(object o){return o as Dictionary<string,object>??new Dictionary<string,object>();}
+ static Dictionary<string,object> Obj(Dictionary<string,object>d,string k){object o;return d.TryGetValue(k,out o)?Dict(o):new Dictionary<string,object>();}
+ static IList<object> Items(Dictionary<string,object>d,string k){object o;if(d.TryGetValue(k,out o)){IList<object>a=o as IList<object>;if(a!=null)return a;}return new List<object>();}
+ static string U(string s){return Uri.EscapeDataString(s??"");}
+ static string Get(Dictionary<string,object>d,string k){object o;return d.TryGetValue(k,out o)&&o!=null?Convert.ToString(o,CultureInfo.InvariantCulture):"";}
+ static bool IdValid(string id){return !String.IsNullOrEmpty(id)&&Regex.IsMatch(id,@"^[A-Za-z0-9_-]{8,250}$")&&!id.StartsWith("0x");}
+ public static string PlaceIdFromLink(string url){
+  if(String.IsNullOrEmpty(url))return "";Uri u;if(!Uri.TryCreate(url,UriKind.Absolute,out u))return "";
+  var q=HttpUtility.ParseQueryString(u.Query);string id=q["query_place_id"]??q["place_id"]??"";
+  if(IdValid(id))return id;string query=q["q"]??"";if(query.StartsWith("place_id:",StringComparison.OrdinalIgnoreCase)&&IdValid(query.Substring(9)))return query.Substring(9);
+  string decoded=Uri.UnescapeDataString(url);Match m=Regex.Match(decoded,@"!1s([A-Za-z0-9_-]{8,250})(?:!|[?&#/]|$)");
+  return m.Success&&IdValid(m.Groups[1].Value)?m.Groups[1].Value:"";
+ }
+ public static string Cid(string url){
+  if(String.IsNullOrEmpty(url))return "";Uri u;if(!Uri.TryCreate(url,UriKind.Absolute,out u))return "";
+  string cid=HttpUtility.ParseQueryString(u.Query)["cid"];ulong val;if(ulong.TryParse(cid,out val))return val.ToString(CultureInfo.InvariantCulture);
+  Match m=Regex.Match(Uri.UnescapeDataString(url),@"!1s0x[0-9a-fA-F]+:0x([0-9a-fA-F]+)");
+  if(m.Success&&ulong.TryParse(m.Groups[1].Value,NumberStyles.HexNumber,CultureInfo.InvariantCulture,out val))return val.ToString(CultureInfo.InvariantCulture);return "";
+ }
+ public static string SearchText(string url){
+  Uri u;if(!Uri.TryCreate(url,UriKind.Absolute,out u))return "";
+  Match m=Regex.Match(u.AbsolutePath,@"/maps/place/([^/]+)");if(m.Success)return Uri.UnescapeDataString(m.Groups[1].Value.Replace("+"," "));
+  var q=HttpUtility.ParseQueryString(u.Query);return q["query"]??q["q"]??"";
+ }
+ static double[] Coordinates(string url){
+  Match m=Regex.Match(Uri.UnescapeDataString(url),@"!3d(-?\d+(?:\.\d+)?)!4d(-?\d+(?:\.\d+)?)");if(!m.Success)m=Regex.Match(url,@"@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)");
+  double lat,lon;if(m.Success&&double.TryParse(m.Groups[1].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out lat)&&double.TryParse(m.Groups[2].Value,NumberStyles.Float,CultureInfo.InvariantCulture,out lon)&&Math.Abs(lat)<=90&&Math.Abs(lon)<=180)return new double[]{lat,lon};return null;
+ }
+ public string ResolveLink(string original){
+  if(!Util.ValidLink(original))throw new Exception("Link inválido.");
+  string url=original;for(int i=0;i<8;i++){
+   Uri u=new Uri(url);if(u.Host!="maps.app.goo.gl"&&u.Host!="goo.gl")return url;
+   HttpWebRequest req=(HttpWebRequest)WebRequest.Create(u);req.Method="GET";req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;req.UserAgent="IshidaMapsMonitor/2.0";
+   using(HttpWebResponse res=(HttpWebResponse)req.GetResponse()){
+    int status=(int)res.StatusCode;string loc=res.Headers["Location"];
+    if(status<300||status>=400||String.IsNullOrEmpty(loc))throw new Exception("Link curto não retornou o endereço do pin. Informe o Place ID em Identificar pin.");
+    Uri next=new Uri(u,loc);if(!Util.ValidLink(next.AbsoluteUri))throw new Exception("Redirecionamento não é um link do Google Maps.");url=next.AbsoluteUri;
+   }
+  }throw new Exception("Muitos redirecionamentos no link.");
+ }
+ Dictionary<string,object> Request(string url,string method,string body,string mask,string bearer,bool form){
+  HttpWebRequest r=(HttpWebRequest)WebRequest.Create(url);r.Method=method;r.AllowAutoRedirect=false;r.Timeout=20000;r.ReadWriteTimeout=20000;r.UserAgent="IshidaMapsMonitor/2.0";r.Accept="application/json";
+  if(url.StartsWith(Base,StringComparison.Ordinal)){if(String.IsNullOrEmpty(key))throw new Exception("Chave da Places API não configurada.");r.Headers["X-Goog-Api-Key"]=key;r.Headers["X-Goog-FieldMask"]=mask;}
+  if(!String.IsNullOrEmpty(bearer))r.Headers["Authorization"]="Bearer "+bearer;
+  if(body!=null){byte[] b=Encoding.UTF8.GetBytes(body);r.ContentType=form?"application/x-www-form-urlencoded":"application/json; charset=utf-8";r.ContentLength=b.Length;using(Stream st=r.GetRequestStream())st.Write(b,0,b.Length);}
+  try{using(HttpWebResponse response=(HttpWebResponse)r.GetResponse())using(StreamReader reader=new StreamReader(response.GetResponseStream(),Encoding.UTF8)){
+    return Dict(Util.Json.DeserializeObject(reader.ReadToEnd()));
+  }}catch(WebException e){
+   HttpWebResponse h=e.Response as HttpWebResponse;string msg=h==null?"Falha de conexão ("+e.Status+")":"HTTP "+(int)h.StatusCode;
+   if(h!=null){using(h){try{using(StreamReader reader=new StreamReader(h.GetResponseStream())){var err=Dict(Util.Json.DeserializeObject(reader.ReadToEnd()));var ge=Obj(err,"error");string stat=Get(ge,"status");if(stat!="")msg+=" "+stat;}}catch{}}}
+   throw new Exception(msg+" — verifique acesso, chave, faturamento e internet.");
+  }
+ }
+ public List<Candidate> Search(string text,string url){
+  if(String.IsNullOrWhiteSpace(text))throw new Exception("Informe o nome e, se possível, o endereço do estabelecimento.");
+  Dictionary<string,object> body=new Dictionary<string,object>();body["textQuery"]=text;body["languageCode"]="pt-BR";body["regionCode"]="BR";body["pageSize"]=10;
+  double[] c=Coordinates(url);if(c!=null)body["locationBias"]=new{circle=new{center=new{latitude=c[0],longitude=c[1]},radius=1000.0}};
+  var response=Request(Base+"places:searchText","POST",Util.Json.Serialize(body),"places.id,places.displayName,places.formattedAddress,places.googleMapsUri","",false);var list=new List<Candidate>();
+  foreach(object o in Items(response,"places")){var d=Dict(o);var candidate=new Candidate(){Id=Get(d,"id"),Name=Get(Obj(d,"displayName"),"text"),Address=Get(d,"formattedAddress"),MapsUri=Get(d,"googleMapsUri")};if(IdValid(candidate.Id))list.Add(candidate);}return list;
+ }
+ public string ExactCid(string url){string c=Cid(url),text=SearchText(url);if(c==""||text=="")return "";var matches=Search(text,url).Where(x=>Cid(x.MapsUri)==c).ToList();return matches.Count==1?matches[0].Id:"";}
+ public Shot Query(string id,string business){
+  if(!IdValid(id))throw new Exception("Place ID inválido.");
+  var d=Request(Base+"places/"+U(id)+"?languageCode=pt-BR","GET",null,"id,displayName,businessStatus,formattedAddress,nationalPhoneNumber,rating,userRatingCount,photos,googleMapsUri","",false);
+  string returned=Get(d,"id"),status=Get(d,"businessStatus");if(returned!=id)throw new Exception("A API retornou uma identidade diferente.");
+  if(status!="OPERATIONAL"&&status!="CLOSED_PERMANENTLY"&&status!="CLOSED_TEMPORARILY")throw new Exception("Status comercial não informado pela API.");
+  Shot s=new Shot(){Identity=id,Name=Get(Obj(d,"displayName"),"text"),Status=status,Address=Get(d,"formattedAddress"),Phone=Get(d,"nationalPhoneNumber"),Rating=Get(d,"rating"),Reviews=Get(d,"userRatingCount"),Url=Get(d,"googleMapsUri"),Time=Util.Now()};
+  if(s.Name=="")s.Name=id;
+  // The public API only returns a sample. Never persist expiring photo resource names.
+  var samples=Items(d,"photos");var fingerprints=new List<string>();
+  foreach(object o in samples){var p=Dict(o);var authors=new List<string>();foreach(object a in Items(p,"authorAttributions")){var ad=Dict(a);authors.Add(Get(ad,"uri")+"|"+Get(ad,"displayName"));}authors.Sort(StringComparer.Ordinal);fingerprints.Add(Util.Hash(Get(p,"widthPx")+"x"+Get(p,"heightPx")+"|"+String.Join(";",authors.ToArray())));}
+  fingerprints.Sort(StringComparer.Ordinal);s.PhotoMode="PUBLIC_SAMPLE";s.PhotoCount=samples.Count.ToString(CultureInfo.InvariantCulture);s.PhotoSample=String.Join("|",fingerprints.Distinct().ToArray());
+  if(!String.IsNullOrEmpty(business))try{List<string> photos=BusinessPhotos(business);s.PhotoMode="GBP";s.PhotoCount=photos.Count.ToString(CultureInfo.InvariantCulture);s.PhotoSample=String.Join("|",photos.ToArray());}catch(Exception e){s.PhotoMode="GBP";s.PhotoCount="";s.PhotoSample="";s.PhotoError=e.Message;}
+  return s;
+ }
+ string Token(){
+  if(access!=""&&DateTime.UtcNow<expiry)return access;
+  if(clientId==""||refresh=="")throw new Exception("Credenciais do Perfil da Empresa não configuradas.");
+  var d=Request("https://oauth2.googleapis.com/token","POST","client_id="+U(clientId)+"&client_secret="+U(secret)+"&refresh_token="+U(refresh)+"&grant_type=refresh_token","","",true);
+  access=Get(d,"access_token");if(access=="")throw new Exception("Não foi possível obter token do Perfil da Empresa.");int n;if(!int.TryParse(Get(d,"expires_in"),out n))n=3600;expiry=DateTime.UtcNow.AddSeconds(Math.Max(0,n-90));return access;
+ }
+ List<string> BusinessPhotos(string resource){
+  if(!Regex.IsMatch(resource,@"^accounts/\d+/locations/\d+$"))throw new Exception("Recurso empresarial inválido.");
+  HashSet<string> ids=new HashSet<string>(StringComparer.Ordinal);
+  foreach(string endpoint in new string[]{"/media","/media/customers"}){
+   string page="";HashSet<string> tokens=new HashSet<string>();int pages=0;
+   do{if(++pages>500)throw new Exception("Limite de segurança na paginação de fotos.");var d=Request("https://mybusiness.googleapis.com/v4/"+resource+endpoint+"?pageSize=100"+(page==""?"":"&pageToken="+U(page)),"GET",null,"",Token(),false);
+    foreach(object o in Items(d,"mediaItems")){var m=Dict(o);string name=Get(m,"name");if(Get(m,"mediaFormat")=="PHOTO"&&name!="")ids.Add(Util.Hash(name.Substring(name.LastIndexOf('/')+1)));}
+    page=Get(d,"nextPageToken");if(page!=""&&!tokens.Add(page))throw new Exception("Paginação de fotos repetida.");
+   }while(page!="");
+  }return ids.OrderBy(x=>x,StringComparer.Ordinal).ToList();
+ }
+}
+}

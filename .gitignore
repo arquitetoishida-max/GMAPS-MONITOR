@@ -1,0 +1,7 @@
+dist/
+*.user
+*.pdb
+*.suo
+monitor.json
+monitor.json.bak
+alertas.log
