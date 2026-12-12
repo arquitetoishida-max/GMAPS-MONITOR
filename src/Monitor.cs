@@ -24,9 +24,9 @@ using System.Reflection;
 [assembly: AssemblyDescription("Monitor independente de locais no Google Maps")]
 [assembly: AssemblyCompany("Ishida")]
 [assembly: AssemblyProduct("Ishida Maps Monitor")]
-[assembly: AssemblyVersion("2.3.2.0")]
-[assembly: AssemblyFileVersion("2.3.2.0")]
-[assembly: AssemblyInformationalVersion("2.3.2")]
+[assembly: AssemblyVersion("3.0.0.0")]
+[assembly: AssemblyFileVersion("3.0.0.0")]
+[assembly: AssemblyInformationalVersion("3.0.0")]
 
 namespace IshidaMonitor {
 public class PageReview { public int Stars; public long PublishedUtc,UpdatedUtc; public string TextHash=""; }
@@ -38,7 +38,7 @@ public class Shot {
 }
 public class Pin {
  public string Url="",Label="",Error="",LastTry="",Signature="",PlaceId="",BusinessResource="";
- public int Minutes=0; public long NextUtcTicks=0; public bool GreenAlert=false; public Shot Baseline,Current; public int Revision=0; public bool Alert=false; public string AlertText="";
+ public int Minutes=0; public long NextUtcTicks=0; public bool GreenAlert=false,BlueAlert=false; public Shot Baseline,Current; public int Revision=0; public bool Alert=false; public string AlertText="";
 }
 public class Settings {
  public int Minutes=30, Glow=55,LampSize=44; public string LampIdle="Behind",ApiKey="",ClientId="",ClientSecret="",RefreshToken=""; public decimal Blink=1; public bool Startup=false,AlwaysOnTop=false,Compact=false;
@@ -95,7 +95,7 @@ public static class Util {
   }
   return String.Join("\r\n",r.ToArray());
  }
- static void Add(List<string> r,string k,string a,string b){if(a!=""&&b!=""&&a!=b)r.Add(k+": "+a+" → "+b);}
+ static void Add(List<string> r,string k,string a,string b){if(a!=""&&b!=""&&!Same(k,a,b))r.Add(k+": "+a+" → "+b);}
  public static int Interval(Pin p,int fallback){return Math.Max(1,Math.Min(1440,p.Minutes>0?p.Minutes:fallback));}
  public static bool Due(Pin p,DateTime utc){return p.NextUtcTicks<=utc.Ticks;}
  public static void SetNext(Pin p,DateTime utc,int fallback){p.NextUtcTicks=utc.AddMinutes(Interval(p,fallback)).Ticks;}
@@ -110,7 +110,7 @@ public static class Util {
  public static int PublicReviewEdits(Shot a,Shot b){if(a==null||b==null||a.PublicPageReviews==null||b.PublicPageReviews==null)return 0;int n=0;foreach(var item in b.PublicPageReviews){PageReview old;var cur=item.Value;if(a.PublicPageReviews.TryGetValue(item.Key,out old)&&old!=null&&cur!=null&&(old.Stars!=cur.Stars||(old.TextHash!=""&&cur.TextHash!=""&&old.TextHash!=cur.TextHash&&cur.UpdatedUtc>old.UpdatedUtc)))n++;}return n;}
  public static bool ReviewOnlyChange(Shot a,Shot b){
   if(ReviewIncrease(a,b)==0||b.ReviewError!=""||b.PhotoError!=""||PublicReviewEdits(a,b)>0)return false;
-  if(a.Status!="OPERATIONAL"||a.Status!=b.Status||a.Name!=b.Name||a.Address!=b.Address||a.Phone!=b.Phone||a.Identity!=b.Identity||a.PhotoMode!=b.PhotoMode||!PhotosCompatible(a,b))return false;
+  if(a.Status!="OPERATIONAL"||a.Status!=b.Status||!Same("Nome",a.Name,b.Name)||!Same("Endereço",a.Address,b.Address)||!Same("Telefone",a.Phone,b.Phone)||a.Identity!=b.Identity||(b.PhotoMode!="RENDER"&&(a.PhotoMode!=b.PhotoMode||!PhotosCompatible(a,b))))return false;
   double x,y;if(Double.TryParse(a.Rating,NumberStyles.Float,CultureInfo.InvariantCulture,out x)&&Double.TryParse(b.Rating,NumberStyles.Float,CultureInfo.InvariantCulture,out y)&&y<x)return false;
   return true;
  }
@@ -146,10 +146,30 @@ public static class Util {
   }
   return count;
  }
+ static string Digits(string x){string d=Regex.Replace(x??"",@"\D","");if(d.StartsWith("55")&&d.Length>11)d=d.Substring(2);return d;}
+ static string Plain(string x){return Regex.Replace((x??"").ToLowerInvariant().Replace("brasil","").Replace("brazil",""),@"[^\p{L}\p{Nd}]","");}
+ // Compares values read by the old API and by the rendered page without false alarms from formatting.
+ public static bool Same(string key,string a,string b){
+  if(a==b||a==""||b=="")return true;
+  if(key=="Telefone")return Digits(a)==Digits(b);
+  if(key=="Endereço"||key=="Nome")return Plain(a)==Plain(b);
+  if(key=="Nota"){double x,y;if(Double.TryParse(a.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out x)&&Double.TryParse(b.Replace(',','.'),NumberStyles.Float,CultureInfo.InvariantCulture,out y))return Math.Abs(x-y)<0.05;}
+  return false;
+ }
+ // Red only for confirmed adverse changes; anything unconfirmed (reading failure, new review with unknown stars) is blue.
+ public static bool Adverse(Shot a,Shot b,string delta){
+  if(b!=null&&b.PublicReviewResult=="other"&&ReviewIncrease(a,b)>0)return true;
+  foreach(string line in (delta??"").Split(new string[]{"\r\n","\n"},StringSplitOptions.RemoveEmptyEntries)){
+   if(line.StartsWith("Avaliações: ")||line.StartsWith("Fotos")||line.StartsWith("FALHA")||line.StartsWith("Nota individual não confirmada"))continue;
+   if(line.StartsWith("Nota: ")){double x,y;string[] v=line.Substring(6).Split(new string[]{" → "},StringSplitOptions.None);if(v.Length==2&&Double.TryParse(v[0],NumberStyles.Float,CultureInfo.InvariantCulture,out x)&&Double.TryParse(v[1],NumberStyles.Float,CultureInfo.InvariantCulture,out y)&&y>=x)continue;return true;}
+   return true;
+  }
+  return false;
+ }
  public static string Status(Shot s){if(s==null)return "SEM LEITURA";if(s.Status=="CLOSED_PERMANENTLY")return "FECHADO PERMANENTE";if(s.Status=="CLOSED_TEMPORARILY")return "FECHADO TEMPORÁRIO";if(s.Status=="OPERATIONAL")return "OPERACIONAL";return "INDETERMINADO";}
 }
 public class Lamp : Form {
- bool lit=false,configured=false,shift=false,dragging=false,green=false; int glow,size=44,center=-1,dragOffset; int layer=-1;
+ bool lit=false,configured=false,shift=false,dragging=false,green=false,blue=false; int glow,size=44,center=-1,dragOffset; int layer=-1;
  public event EventHandler PositionCommitted;
  readonly System.Windows.Forms.Timer shiftTimer=new System.Windows.Forms.Timer();
  const int EX_TRANSPARENT=0x20,EX_NOACTIVATE=0x08000000;
@@ -184,8 +204,8 @@ public class Lamp : Form {
  public int CenterX{get{return center;}}
  public void SetCenter(int x){center=x;if(configured)Place();}
  void Place(){Rectangle r=Screen.PrimaryScreen.Bounds;int w=Width,half=w/2;if(center<r.Left||center>=r.Right)center=r.Right-177;center=Math.Max(r.Left+half,Math.Min(r.Right-(w-half),center));Point p=new Point(center-half,r.Top);if(Location!=p){if(IsHandleCreated)SetWindowPos(Handle,IntPtr.Zero,p.X,p.Y,0,0,0x0001|0x0004|0x0010|0x0200);else Location=p;}}
- public void Set(int g,int sz,bool on,bool positive=false){
-  bool resize=!configured||glow!=g||size!=sz;bool repaint=resize||lit!=on||green!=positive;glow=g;size=sz;lit=on;green=positive;configured=true;
+ public void Set(int g,int sz,bool on,bool positive=false,bool info=false){
+  bool resize=!configured||glow!=g||size!=sz;bool repaint=resize||lit!=on||green!=positive||blue!=info;glow=g;size=sz;lit=on;green=positive;blue=info;configured=true;
   if(resize){int w=Math.Max(sz+12,g*2+12);Size=new Size(w,Math.Max(sz+8,g+sz/2+8));Place();}
   if(repaint&&Visible)Render();
  }
@@ -210,20 +230,21 @@ public class Lamp : Form {
   }
  }
  void DrawLamp(Graphics g){g.SmoothingMode=SmoothingMode.AntiAlias;float cx=ClientSize.Width/2f;float scale=size/50f;float cy=23*scale;float radius=Math.Max(14,glow);
-  if(lit){using(GraphicsPath path=new GraphicsPath()){path.AddEllipse(cx-radius,cy-radius,radius*2,radius*2);using(PathGradientBrush b=new PathGradientBrush(path)){b.CenterColor=green?Color.FromArgb(195,30,255,75):Color.FromArgb(195,255,30,30);b.SurroundColors=new Color[]{green?Color.FromArgb(0,30,255,75):Color.FromArgb(0,255,30,30)};g.FillPath(b,path);}}}
+  if(lit){using(GraphicsPath path=new GraphicsPath()){path.AddEllipse(cx-radius,cy-radius,radius*2,radius*2);using(PathGradientBrush b=new PathGradientBrush(path)){b.CenterColor=blue?Color.FromArgb(195,40,140,255):green?Color.FromArgb(195,30,255,75):Color.FromArgb(195,255,30,30);b.SurroundColors=new Color[]{blue?Color.FromArgb(0,40,140,255):green?Color.FromArgb(0,30,255,75):Color.FromArgb(0,255,30,30)};g.FillPath(b,path);}}}
   g.TranslateTransform(cx,0);g.ScaleTransform(scale,scale);cx=0;
   using(SolidBrush b=new SolidBrush(Color.FromArgb(65,69,72)))g.FillRectangle(b,cx-15,0,30,5);
-  using(SolidBrush b=new SolidBrush(green?(lit?Color.LimeGreen:Color.DarkGreen):(lit?Color.FromArgb(242,51,51):Color.FromArgb(128,32,35)))){g.FillRectangle(b,cx-11,5,22,15);g.FillEllipse(b,cx-11,11,22,20);}
-  using(Pen p=new Pen(green?(lit?Color.LimeGreen:Color.DarkGreen):(lit?Color.Red:Color.Maroon),2)){p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;g.DrawLine(p,cx-18,18,cx-25,18);g.DrawLine(p,cx+18,18,cx+25,18);g.DrawLine(p,cx-14,33,cx-19,38);g.DrawLine(p,cx+14,33,cx+19,38);g.DrawLine(p,cx,35,cx,42);}
+  using(SolidBrush b=new SolidBrush(blue?(lit?Color.DodgerBlue:Color.FromArgb(25,45,110)):green?(lit?Color.LimeGreen:Color.DarkGreen):(lit?Color.FromArgb(242,51,51):Color.FromArgb(128,32,35)))){g.FillRectangle(b,cx-11,5,22,15);g.FillEllipse(b,cx-11,11,22,20);}
+  using(Pen p=new Pen(blue?(lit?Color.DeepSkyBlue:Color.Navy):green?(lit?Color.LimeGreen:Color.DarkGreen):(lit?Color.Red:Color.Maroon),2)){p.StartCap=LineCap.Round;p.EndCap=LineCap.Round;g.DrawLine(p,cx-18,18,cx-25,18);g.DrawLine(p,cx+18,18,cx+25,18);g.DrawLine(p,cx-14,33,cx-19,38);g.DrawLine(p,cx+14,33,cx+19,38);g.DrawLine(p,cx,35,cx,42);}
  }
 }
 public class MainForm : Form{
  Settings cfg; ListView lv=new ListView();TextBox url=new TextBox(),details=new TextBox(),eventsBox=new TextBox();Label banner=new Label(),clock=new Label();
  NotifyIcon tray;Lamp lamp=new Lamp();System.Windows.Forms.Timer schedule=new System.Windows.Forms.Timer(),blink=new System.Windows.Forms.Timer();
- bool running=false,sim=false,simGreen=false,lampGreen=false,lit=true,loaded=false,validating=false;bool apiConfigured=false;volatile bool exit=false;readonly CancellationTokenSource shutdown=new CancellationTokenSource();Button add,save,del,all,ack,settings,open,locations; event Action LocationsChanged;
+ bool running=false,sim=false,simGreen=false,simBlue=false,lampGreen=false,lampBlue=false,lit=true,loaded=false,validating=false;bool apiConfigured=false;volatile bool exit=false;readonly CancellationTokenSource shutdown=new CancellationTokenSource();Button add,save,del,all,ack,settings,open,locations; event Action LocationsChanged;
  public MainForm(bool autoStart){
   cfg=Util.Load();cfg.Minutes=Math.Max(1,Math.Min(1440,cfg.Minutes));cfg.Glow=Math.Max(10,Math.Min(150,cfg.Glow));cfg.LampSize=Math.Max(24,Math.Min(160,cfg.LampSize));cfg.Blink=Math.Max(.2M,Math.Min(10M,cfg.Blink));
-  cfg.NormalizeUiRules();foreach(Pin p in cfg.Pins){if(p.Minutes<=0)p.Minutes=cfg.Minutes;if(p.NextUtcTicks==0){DateTime last;if(DateTime.TryParseExact(p.LastTry,"yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.AssumeLocal,out last))Util.SetNext(p,last.ToUniversalTime(),cfg.Minutes);}}apiConfigured=Util.Unprotect(cfg.ApiKey)!="";lamp.SetCenter(cfg.LampX);
+  cfg.NormalizeUiRules();foreach(Pin p in cfg.Pins)if(p.Alert&&!p.GreenAlert&&!p.BlueAlert&&Util.PendingReviewOnly(p))p.BlueAlert=true; // v3: unconfirmed review alerts are blue
+foreach(Pin p in cfg.Pins){if(p.Minutes<=0)p.Minutes=cfg.Minutes;if(p.NextUtcTicks==0){DateTime last;if(DateTime.TryParseExact(p.LastTry,"yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.AssumeLocal,out last))Util.SetNext(p,last.ToUniversalTime(),cfg.Minutes);}}apiConfigured=Util.Unprotect(cfg.ApiKey)!="";lamp.SetCenter(cfg.LampX);
   if(autoStart)cfg.Compact=true;
   try{using(RegistryKey k=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")){cfg.Startup=k!=null&&k.GetValue("IshidaMapsMonitor")!=null;}}catch{}
   Text="ISHIDA MAPS MONITOR — v"+Util.Version;Icon=Util.AppIcon;Font=new Font("Segoe UI",9);BackColor=Color.FromArgb(241,244,247);Size=new Size(800,650);MinimumSize=new Size(640,500);TopMost=false;
@@ -256,7 +277,7 @@ public class MainForm : Form{
   ack=Btn("Desativar alarme",delegate{Acknowledge();});settings=Btn("Configurações",delegate{Config();});Button mini=Btn("Recolher",delegate{Collapse();});bottom.Controls.AddRange(new Control[]{ack,settings,mini,Btn("Sobre / versão",delegate{About();}),Btn("Encerrar",delegate{Close();})});root.Controls.Add(bottom,0,6);
   clock.Dock=DockStyle.Fill;clock.ForeColor=Color.FromArgb(65,82,94);clock.TextAlign=ContentAlignment.MiddleLeft;root.Controls.Add(clock,0,7);
   tray=new NotifyIcon();tray.Icon=Util.AppIcon;tray.Visible=true;tray.Text="Ishida Maps Monitor v"+Util.Version;ContextMenuStrip menu=new ContextMenuStrip();menu.Items.Add("Abrir painel",null,delegate{Restore();});menu.Items.Add("Verificar agora",null,delegate{Scan(true);});menu.Items.Add("Locais cadastrados",null,delegate{Restore();ShowLocations();});menu.Items.Add("Desativar alarme",null,delegate{Acknowledge();});menu.Items.Add("Configurações",null,delegate{Restore();Config();});menu.Items.Add("Sobre / versão",null,delegate{Restore();About();});menu.Items.Add("Encerrar monitor",null,delegate{Close();});tray.ContextMenuStrip=menu;tray.DoubleClick+=delegate{Restore();};tray.BalloonTipClicked+=delegate{Restore();};
-  lamp.PositionCommitted+=delegate{if(!exit){cfg.LampX=lamp.CenterX;Persist();}};blink.Interval=500;blink.Tick+=delegate{if(exit)return;lit=!lit;lamp.Set(cfg.Glow,cfg.LampSize,lit,lampGreen);};
+  lamp.PositionCommitted+=delegate{if(!exit){cfg.LampX=lamp.CenterX;Persist();}};blink.Interval=500;blink.Tick+=delegate{if(exit)return;lit=!lit;lamp.Set(cfg.Glow,cfg.LampSize,lit,lampGreen,lampBlue);};
   schedule.Interval=1000;schedule.Tick+=delegate{Tick();};schedule.Start();
   FormClosing+=delegate{Shutdown();};
   LocationChanged+=delegate{if(loaded&&WindowState==FormWindowState.Normal){cfg.Left=Left;cfg.Top=Top;}};
@@ -296,12 +317,11 @@ public class MainForm : Form{
  void SetClock(string text){if(clock.Text!=text)clock.Text=text;}
  void Tick(){
   if(exit)return;
-  if(!running&&!validating&&cfg.Pins.Exists(delegate(Pin p){return Util.Due(p,DateTime.UtcNow);})&&apiConfigured)Scan();
+  if(!running&&!validating&&cfg.Pins.Exists(delegate(Pin p){return Util.Due(p,DateTime.UtcNow);}))Scan();
   if(validating)SetClock("Validando o link do local…");
-  else if(running)SetClock("Consultando Google Maps…");
-  else if(!apiConfigured)SetClock("Configure a chave da Places API em Configurações.");
+  else if(running)SetClock("Lendo as páginas do Google Maps (Chrome invisível)…");
   else if(cfg.Pins.Count==0)SetClock("Cole um link do Google Maps e clique Adicionar este local.");
-  else {long next=DateTime.MaxValue.Ticks;double calls=0;foreach(Pin p in cfg.Pins){next=Math.Min(next,p.NextUtcTicks);calls+=1440.0/Util.Interval(p,cfg.Minutes);}SetClock("Próxima: "+(next<=0?"agora":new DateTime(next,DateTimeKind.Utc).ToLocalTime().ToString("HH:mm:ss"))+"  •  ~"+Math.Ceiling(calls)+" consultas/dia");}
+  else {long next=DateTime.MaxValue.Ticks;double calls=0;foreach(Pin p in cfg.Pins){next=Math.Min(next,p.NextUtcTicks);calls+=1440.0/Util.Interval(p,cfg.Minutes);}SetClock("Próxima: "+(next<=0?"agora":new DateTime(next,DateTimeKind.Utc).ToLocalTime().ToString("HH:mm:ss"))+"  •  ~"+Math.Ceiling(calls)+" leituras/dia");}
  }
  void AddPin(){
   string u=url.Text.Trim();ValidateLocation(u,"",null,this,delegate(Pin p){if(url.Text.Trim()==u)url.Clear();SelectPin(p);if(ContainsFocus)url.Focus();});
@@ -309,7 +329,7 @@ public class MainForm : Form{
  void SelectPin(Pin p){foreach(ListViewItem i in lv.Items)if(i.Tag==p){i.Selected=true;break;}}
  string[] PinCells(Pin p){
   string st=p.PlaceId==""&&p.Error!=""?"IDENTIFICAÇÃO PENDENTE":p.Error!=""?"FALHA / NÃO VERIFICADO":Util.Status(p.Current);
-  return new string[]{p.Label,st,p.Current==null||p.Current.Reviews==""?"—":p.Current.Reviews,p.Baseline==null?"Não salva":"Salva",p.Alert?(p.GreenAlert?"5 ESTRELAS":"ALTERAÇÃO"):p.AlertText!=""?"Reconhecido":"—",Util.Interval(p,cfg.Minutes)+" min",p.NextUtcTicks<=0?"Agora":new DateTime(p.NextUtcTicks,DateTimeKind.Utc).ToLocalTime().ToString("HH:mm")};
+  return new string[]{p.Label,st,p.Current==null||p.Current.Reviews==""?"—":p.Current.Reviews,p.Baseline==null?"Não salva":"Salva",p.Alert?(p.GreenAlert?"5 ESTRELAS":p.BlueAlert?"A CONFIRMAR":"ALTERAÇÃO"):p.AlertText!=""?"Reconhecido":"—",Util.Interval(p,cfg.Minutes)+" min",p.NextUtcTicks<=0?"Agora":new DateTime(p.NextUtcTicks,DateTimeKind.Utc).ToLocalTime().ToString("HH:mm")};
  }
  void SyncList(ListView list){
   Pin selected=list.SelectedItems.Count>0?list.SelectedItems[0].Tag as Pin:null;
@@ -320,15 +340,15 @@ public class MainForm : Form{
     string[] cells=PinCells(p);
     if(item==null){item=new ListViewItem(cells);item.Tag=p;list.Items.Add(item);}
     else for(int i=0;i<cells.Length;i++)if(item.SubItems[i].Text!=cells[i])item.SubItems[i].Text=cells[i];
-    Color color=p.Alert?(p.GreenAlert?Color.DarkGreen:Color.Firebrick):p.Error!=""?Color.DarkOrange:p.Current!=null&&p.Current.Status=="OPERATIONAL"?Color.DarkGreen:Color.Black;
-    if(item.ForeColor!=color)item.ForeColor=color;item.BackColor=p.Alert?(p.GreenAlert?Color.Honeydew:Color.MistyRose):Color.White;
+    Color color=p.Alert?(p.GreenAlert?Color.DarkGreen:p.BlueAlert?Color.RoyalBlue:Color.Firebrick):p.Error!=""?Color.DarkOrange:p.Current!=null&&p.Current.Status=="OPERATIONAL"?Color.DarkGreen:Color.Black;
+    if(item.ForeColor!=color)item.ForeColor=color;item.BackColor=p.Alert?(p.GreenAlert?Color.Honeydew:p.BlueAlert?Color.AliceBlue:Color.MistyRose):Color.White;
    }
    if((selected==null||!cfg.Pins.Contains(selected))&&list.SelectedItems.Count==0&&list.Items.Count>0)list.Items[0].Selected=true;
   }finally{list.EndUpdate();}
  }
  void RefreshList(){
   SyncList(lv);if(locations!=null){string caption="Locais cadastrados ("+cfg.Pins.Count+")";if(locations.Text!=caption)locations.Text=caption;}
-  ShowDetails();StringBuilder ev=new StringBuilder();foreach(Pin p in cfg.Pins)if(p.AlertText!=""){if(ev.Length>0)ev.AppendLine();ev.AppendLine(p.Label+" — "+(p.Alert?(p.GreenAlert?"5 ESTRELAS":"ALTERAÇÃO"):"Reconhecido; referência não atualizada"));ev.AppendLine(p.AlertText);}string report=ev.Length==0?"Nenhuma alteração pendente.":ev.ToString();if(eventsBox.Text!=report)eventsBox.Text=report;if(LocationsChanged!=null)LocationsChanged();
+  ShowDetails();StringBuilder ev=new StringBuilder();foreach(Pin p in cfg.Pins)if(p.AlertText!=""){if(ev.Length>0)ev.AppendLine();ev.AppendLine(p.Label+" — "+(p.Alert?(p.GreenAlert?"5 ESTRELAS":p.BlueAlert?"A CONFIRMAR":"ALTERAÇÃO"):"Reconhecido; referência não atualizada"));ev.AppendLine(p.AlertText);}string report=ev.Length==0?"Nenhuma alteração pendente.":ev.ToString();if(eventsBox.Text!=report)eventsBox.Text=report;if(LocationsChanged!=null)LocationsChanged();
  }
  void ShowDetails(){
   Pin p=Selected();save.Enabled=p!=null&&p.Current!=null&&p.Error=="";del.Enabled=p!=null;open.Enabled=p!=null;string text=PinDetails(p);if(details.Text!=text)details.Text=text;
@@ -343,7 +363,7 @@ public class MainForm : Form{
  void SaveBaseline(){SaveBaseline(Selected());}
  void SaveBaseline(Pin p){if(p==null||p.Current==null||p.Error!="")return;if(p.Current.PhotoError!=""||p.Current.ReviewError!=""){if(MessageBox.Show("A leitura completa de fotos ou avaliações falhou. Salvar somente demais dados?","Referência parcial",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;}
   if(MessageBox.Show("Salvar como referência o estado atual de "+p.Label+"?\r\n"+Util.Status(p.Current),"Salvar status",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
-  Util.Log("Referência salva: "+p.Label+" | "+Util.Status(p.Current));p.Baseline=Util.Json.Deserialize<Shot>(Util.Json.Serialize(p.Current));p.Signature="";p.Alert=false;p.GreenAlert=false;p.AlertText="";Persist();RefreshList();UpdateAlarm();
+  Util.Log("Referência salva: "+p.Label+" | "+Util.Status(p.Current));p.Baseline=Util.Json.Deserialize<Shot>(Util.Json.Serialize(p.Current));p.Signature="";p.Alert=false;p.GreenAlert=false;p.BlueAlert=false;p.AlertText="";Persist();RefreshList();UpdateAlarm();
  }
  void RemovePin(){RemovePin(Selected());}
  void RemovePin(Pin p){if(p==null)return;if(MessageBox.Show("Excluir "+p.Label+" do monitor?","Excluir",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;cfg.Pins.Remove(p);Persist();RefreshList();UpdateAlarm();}
@@ -397,33 +417,21 @@ public class MainForm : Form{
   if(!Util.ValidLink(link)){MessageBox.Show(owner,"Cole o link HTTPS de compartilhamento de um local real do Google Maps.","Link inválido");return;}
   if(resource!=""&&!Regex.IsMatch(resource,@"^accounts/\d+/locations/\d+$")){MessageBox.Show(owner,"Recurso empresarial inválido.");return;}
   foreach(Pin p in cfg.Pins)if(p!=target&&p.Url==link){MessageBox.Show(owner,"Este link já está cadastrado.");return;}
-  if(!apiConfigured){MessageBox.Show(owner,"Para confirmar o link e obter o nome publicado, configure a chave em Acesso Google.");GoogleConfig();if(!apiConfigured)return;}
-  validating=true;SetClock("Validando o link do local…");
-  string key=Util.Unprotect(cfg.ApiKey),cid=cfg.ClientId,secret=Util.Unprotect(cfg.ClientSecret),refresh=Util.Unprotect(cfg.RefreshToken);
+  validating=true;SetClock("Validando o link do local (lendo a página)…");
   string existingId=target!=null&&target.Url==link?target.PlaceId:"";
   Thread t=new Thread(delegate(){
    try{
-    MapsApi api=new MapsApi(key,cid,secret,refresh,shutdown.Token);string resolved=api.ResolveLink(link);
+    MapsApi api=new MapsApi("","","","",shutdown.Token);string resolved=api.ResolveLink(link);
     if(!MapsApi.IsSpecificPlaceLink(resolved))throw new Exception("O endereço é uma pesquisa, mapa ou rota, não o link de um estabelecimento.");
-    string id=MapsApi.PlaceIdFromLink(resolved);if(id=="")id=existingId;
-    if(id==""){
-     List<Candidate> options=new List<Candidate>();string query=MapsApi.SearchText(resolved);if(query!="")options=api.Search(query,resolved);
-     string pinCid=MapsApi.Cid(resolved);if(pinCid!=""){Candidate exact=null;int matches=0;foreach(Candidate c in options)if(MapsApi.Cid(c.MapsUri)==pinCid){exact=c;matches++;}if(matches==1)id=exact.Id;}
-     if(id==""){
-     if(exit)return;if(owner.IsDisposed){BeginInvoke((MethodInvoker)delegate{validating=false;Tick();});return;}
-     id=(string)Invoke(new Func<string>(delegate{return exit||owner.IsDisposed?"":ChooseCandidate(owner,options);}));
-     }
-    }
-    if(id==""){BeginInvoke((MethodInvoker)delegate{validating=false;Tick();});return;}
-    Shot shot=api.Query(id,resource);if(resource=="")api.ReadPublicPage(shot,resolved);string expectedCid=MapsApi.Cid(resolved),actualCid=MapsApi.Cid(shot.Url);if(expectedCid!=""&&actualCid!=""&&expectedCid!=actualCid)throw new Exception("O local escolhido não corresponde ao identificador do link.");if(String.IsNullOrEmpty(shot.Name)||shot.Name==id)throw new Exception("O Google Maps não retornou um título publicado para este local.");
-    if(shot.PhotoError!=""&&resource!="")throw new Exception("Não foi possível confirmar o perfil empresarial: "+shot.PhotoError);
+    Shot shot=RenderedPage.Snapshot(resolved,existingId,shutdown.Token);string id=shot.Identity;
+    if(id=="")throw new Exception("Não foi possível identificar o local.");
     string finalId=id;BeginInvoke((MethodInvoker)delegate{
      if(exit)return;validating=false;if(owner.IsDisposed){Tick();return;}
      if(target!=null&&!cfg.Pins.Contains(target)){Tick();return;}
      foreach(Pin p in cfg.Pins)if(p!=target&&p.PlaceId==finalId){MessageBox.Show(owner,"Este local já está cadastrado como "+p.Label+".");Tick();return;}
      if(target!=null&&target.PlaceId!=""&&target.PlaceId!=finalId&&target.Baseline!=null&&MessageBox.Show(owner,"A identidade do local mudou. A referência anterior será removida. Continuar?","Trocar local",MessageBoxButtons.YesNo)!=DialogResult.Yes){Tick();return;}
      Pin q=target??new Pin(){Minutes=cfg.Minutes};bool identityChanged=q.PlaceId!=finalId;bool originChanged=q.BusinessResource!=resource;
-     if(identityChanged){q.Baseline=null;q.Current=null;q.Signature="";q.Alert=false;q.GreenAlert=false;q.AlertText="";}
+     if(identityChanged){q.Baseline=null;q.Current=null;q.Signature="";q.Alert=false;q.GreenAlert=false;q.BlueAlert=false;q.AlertText="";}
      q.Revision++;q.Url=link;q.PlaceId=finalId;q.BusinessResource=resource;q.Label=shot.Name;
      if(target==null)cfg.Pins.Add(q);Apply(q,shot,"");if(originChanged&&q.Baseline!=null)MessageBox.Show(owner,"A origem das fotos e avaliações mudou. Salve novamente o status após conferir a leitura.");
      if(done!=null)done(q);Tick();
@@ -446,13 +454,11 @@ public class MainForm : Form{
  void Collapse(){if(exit)return;if(cfg.Compact&&!Visible)return;cfg.Compact=true;Persist();Hide();}
  void Restore(){if(exit)return;cfg.Compact=false;if(WindowState!=FormWindowState.Normal)WindowState=FormWindowState.Normal;if(!Visible)Show();Activate();Persist();}
  void Scan(bool manual=false,Pin only=null){
-  if(exit||running||validating||cfg.Pins.Count==0)return;if(!apiConfigured){if(manual)MessageBox.Show("Configure a chave da Places API primeiro.");return;}List<Pin> pins=cfg.Pins.FindAll(delegate(Pin p){return manual?(only==null||only==p):Util.Due(p,DateTime.UtcNow);});if(pins.Count==0)return;running=true;
-  string key=Util.Unprotect(cfg.ApiKey),cid=cfg.ClientId,secret=Util.Unprotect(cfg.ClientSecret),refresh=Util.Unprotect(cfg.RefreshToken);
-  Thread t=new Thread(delegate(){MapsApi api=new MapsApi(key,cid,secret,refresh,shutdown.Token);foreach(Pin p in pins){if(exit)return;Shot s=null;string error="";int revision=p.Revision;string resolved=p.PlaceId,link=p.Url,resource=p.BusinessResource;try{
-   if(resolved==""){string u=api.ResolveLink(link);resolved=MapsApi.PlaceIdFromLink(u);if(resolved=="")resolved=api.ExactCid(u);}
-   if(resolved=="")throw new Exception("O link não contém um Place ID inequívoco. Use Editar local.");
-   s=api.Query(resolved,resource);if(resource==""){api.ReadPublicPage(s,p.Current!=null&&p.Current.PublicMapUrl!=""?p.Current.PublicMapUrl:link);if(s.PublicStarCounts==null||Util.ReviewIncrease(p.Baseline,s)>0)RenderedPage.Read(s,link,shutdown.Token);api.CheckPublicReviews(p.Baseline,s,p.Current,manual);}
-  }catch(Exception ex){error=ex.Message;}
+  if(exit||running||validating||cfg.Pins.Count==0)return;List<Pin> pins=cfg.Pins.FindAll(delegate(Pin p){return manual?(only==null||only==p):Util.Due(p,DateTime.UtcNow);});if(pins.Count==0)return;running=true;
+  // v3: no Google API. Each pin is read from its public page rendered by the installed Chrome/Edge.
+  Thread t=new Thread(delegate(){MapsApi api=new MapsApi("","","","",shutdown.Token);foreach(Pin p in pins){if(exit)return;Shot s=null;string error="";int revision=p.Revision;string resolved=p.PlaceId,link=p.Url;try{
+   string page=api.ResolveLink(link);s=RenderedPage.Snapshot(page,p.PlaceId,shutdown.Token);resolved=s.Identity;RenderedPage.CheckReviews(p.Baseline,s);
+  }catch(Exception ex){error="Leitura da página falhou: "+ex.Message;}
    Shot result=s;string err=error;string id=resolved;try{BeginInvoke((MethodInvoker)delegate{if(exit||!cfg.Pins.Contains(p)||p.Revision!=revision)return;if(p.PlaceId=="")p.PlaceId=id;Apply(p,result,err);});}catch{return;}
   }try{BeginInvoke((MethodInvoker)delegate{running=false;Tick();});}catch{}});
   t.IsBackground=true;t.Start();
@@ -472,12 +478,13 @@ public class MainForm : Form{
   }else if(p.Baseline!=null)delta="FALHA DE CONSULTA (não significa fechamento): "+error;
   bool confirmed=Util.FiveStarOnly(p.Baseline,s);string signature=delta;if(confirmed)signature+="|FIVE";else if(s!=null&&s.PublicReviewResult=="other"&&Util.ReviewIncrease(p.Baseline,s)>0)signature+="|OTHER";if(s!=null&&delta.Contains("Fotos:"))signature+="|"+s.PhotoSample;
   if(delta!=""&&signature!=p.Signature){
-   bool positive=confirmed&&(!p.Alert||p.GreenAlert||Util.PendingReviewOnly(p));
+   bool positive=confirmed&&(!p.Alert||p.GreenAlert||p.BlueAlert||Util.PendingReviewOnly(p));
+   bool blue=!positive&&!Util.Adverse(p.Baseline,s,delta)&&(!p.Alert||p.GreenAlert||p.BlueAlert||Util.PendingReviewOnly(p));
    if(positive)delta=(s.PublicReviewResult=="manual"?"Nova avaliação de 5 estrelas — confirmada pelo usuário ★★★★★":s.PublicReviewResult=="five"?"Nova avaliação de 5 estrelas encontrada na amostra pública ★★★★★":s.PublicReviewResult=="rendered"?"Nova(s) avaliação(ões) de 5 estrelas confirmada(s) na página pública renderizada ★★★★★":s.PublicReviewResult=="newest"?"Nova(s) avaliação(ões) de 5 estrelas confirmada(s) nas mais recentes do Google ★★★★★":s.PublicReviewResult=="histogram"?"Saldo positivo: "+Util.ReviewIncrease(p.Baseline,s)+" nova(s) avaliação(ões) de 5 estrelas na distribuição pública ★★★★★":"Nova avaliação de 5 estrelas confirmada ★★★★★")+"\r\n"+delta;
    else if(s!=null&&Util.ReviewIncrease(p.Baseline,s)>0&&s.ReviewStars==null&&s.PublicReviewResult!="other")delta+="\r\nNota individual não confirmada na amostra pública.";
    else if(s!=null&&s.PublicReviewResult=="other")delta+="\r\nA amostra pública contém avaliação abaixo de 5 estrelas.";
-   Util.Log("Alerta: "+p.Label+" | "+delta);p.Alert=true;p.GreenAlert=positive;p.AlertText=p.LastTry+" — "+delta+(p.AlertText==""?"":"\r\n"+p.AlertText);p.Signature=signature;
-   tray.BalloonTipTitle="Ishida Maps Monitor — "+p.Label;tray.BalloonTipText=delta.Length>220?delta.Substring(0,220):delta;tray.BalloonTipIcon=p.GreenAlert?ToolTipIcon.Info:ToolTipIcon.Warning;tray.ShowBalloonTip(5000);
+   Util.Log("Alerta: "+p.Label+" | "+delta);p.Alert=true;p.GreenAlert=positive;p.BlueAlert=blue;p.AlertText=p.LastTry+" — "+delta+(p.AlertText==""?"":"\r\n"+p.AlertText);p.Signature=signature;
+   tray.BalloonTipTitle="Ishida Maps Monitor — "+p.Label;tray.BalloonTipText=delta.Length>220?delta.Substring(0,220):delta;tray.BalloonTipIcon=p.GreenAlert||p.BlueAlert?ToolTipIcon.Info:ToolTipIcon.Warning;tray.ShowBalloonTip(5000);
   }else if(delta=="")p.Signature="";
   Persist();RefreshList();UpdateAlarm();
  }
@@ -488,17 +495,17 @@ public class MainForm : Form{
   }
   if(MessageBox.Show(this,"Confirma que todas as "+Util.ReviewIncrease(p.Baseline,p.Current)+" novas avaliação(ões) de "+p.Label+" têm 5 estrelas?","Confirmar manualmente",MessageBoxButtons.YesNo,MessageBoxIcon.Question)!=DialogResult.Yes)return;
   p.Current.PublicReviewReference=Util.ReviewReference(p.Baseline);p.Current.PublicReviewResult="manual";p.Current.PublicReviewNote="Notas de 5 estrelas confirmadas manualmente.";p.Current.PublicReviewCheckedUtc=DateTime.UtcNow.Ticks;
-  p.Signature=Util.Delta(p.Baseline,p.Current)+"|FIVE";p.Alert=true;p.GreenAlert=true;
+  p.Signature=Util.Delta(p.Baseline,p.Current)+"|FIVE";p.Alert=true;p.GreenAlert=true;p.BlueAlert=false;
   p.AlertText=Util.Now()+" — Nova avaliação de 5 estrelas — confirmada pelo usuário ★★★★★\r\n"+Util.Delta(p.Baseline,p.Current)+"\r\n"+p.AlertText;
   Util.Log("Confirmação manual de 5 estrelas: "+p.Label);Persist();RefreshList();UpdateAlarm();
  }
  void Acknowledge(){Util.Log("Alarmes reconhecidos pelo usuário");sim=false;foreach(Pin p in cfg.Pins)p.Alert=false;Persist();UpdateAlarm();RefreshList();}
  void UpdateAlarm(){
   if(exit)return;
-  bool active=sim,red=sim&&!simGreen;if(!sim)foreach(Pin p in cfg.Pins)if(p.Alert){active=true;if(!p.GreenAlert)red=true;}lampGreen=active&&!red; // simulation shows only its own colour, even with real alerts pending
-  if(active){int interval=Math.Max(100,(int)(cfg.Blink*500));if(blink.Interval!=interval)blink.Interval=interval;if(!blink.Enabled)lit=true;lamp.Set(cfg.Glow,cfg.LampSize,lit,lampGreen);if(!lamp.Visible)lamp.Show();lamp.Layer(true);if(!blink.Enabled)blink.Start();}
+  bool active=sim,red=sim&&!simGreen&&!simBlue,anyBlue=sim&&simBlue;if(!sim)foreach(Pin p in cfg.Pins)if(p.Alert){active=true;if(p.BlueAlert)anyBlue=true;else if(!p.GreenAlert)red=true;}lampBlue=active&&!red&&anyBlue;lampGreen=active&&!red&&!anyBlue; // simulation shows only its own colour, even with real alerts pending
+  if(active){int interval=Math.Max(100,(int)(cfg.Blink*500));if(blink.Interval!=interval)blink.Interval=interval;if(!blink.Enabled)lit=true;lamp.Set(cfg.Glow,cfg.LampSize,lit,lampGreen,lampBlue);if(!lamp.Visible)lamp.Show();lamp.Layer(true);if(!blink.Enabled)blink.Start();}
   else{if(blink.Enabled)blink.Stop();lamp.Set(cfg.Glow,cfg.LampSize,false);if(!lamp.Visible)lamp.Show();lamp.Layer(false);}
-  string text=active?(lampGreen?(sim?"  SIMULAÇÃO — NOVA AVALIAÇÃO DE 5 ESTRELAS":"  NOVA AVALIAÇÃO DE 5 ESTRELAS"):(sim?"  SIMULAÇÃO — ALARME VERMELHO":"  ALARME ATIVO — VERIFIQUE OS PINS")):"  VIGILÂNCIA DOS PINS";if(banner.Text!=text)banner.Text=text;Color color=active?(lampGreen?Color.DarkGreen:Color.Firebrick):Color.FromArgb(30,53,69);if(banner.BackColor!=color)banner.BackColor=color;
+  string text=(sim?"  SIMULAÇÃO —":"")+(active?(lampGreen?"  NOVA AVALIAÇÃO DE 5 ESTRELAS":lampBlue?"  AVISO — LEITURA OU NOTA A CONFIRMAR":"  ALARME ATIVO — VERIFIQUE OS PINS"):"  VIGILÂNCIA DOS PINS");if(banner.Text!=text)banner.Text=text;Color color=active?(lampGreen?Color.DarkGreen:lampBlue?Color.SteelBlue:Color.Firebrick):Color.FromArgb(30,53,69);if(banner.BackColor!=color)banner.BackColor=color;
  }
  void Config(){
   int oldGlow=cfg.Glow,oldSize=cfg.LampSize;decimal oldBlink=cfg.Blink;bool accepted=false;
@@ -515,8 +522,8 @@ public class MainForm : Form{
    p.Controls.Add(new Label(){Text="Repouso: sirene atrás das janelas",AutoSize=true},0,4);
    CheckBox startup=new CheckBox(){Text="Iniciar com Windows",Checked=cfg.Startup,AutoSize=true};p.Controls.Add(startup,0,5);
    p.Controls.Add(new Label(){Text="Alarme: somente a sirene fica por cima",AutoSize=true},0,6);
-   Button test=Btn("Simular vermelho",delegate{cfg.Blink=freq.Value;cfg.Glow=(int)glow.Value;cfg.LampSize=(int)sz.Value;sim=!sim||simGreen;simGreen=false;UpdateAlarm();});p.Controls.Add(test,0,7);p.Controls.Add(Btn("Simular verde",delegate{cfg.Blink=freq.Value;cfg.Glow=(int)glow.Value;cfg.LampSize=(int)sz.Value;sim=!sim||!simGreen;simGreen=true;UpdateAlarm();}),1,7);
-   Button access=Btn("Acesso Google",delegate{GoogleConfig();});p.Controls.Add(access,0,8);
+   Button test=Btn("Simular vermelho",delegate{cfg.Blink=freq.Value;cfg.Glow=(int)glow.Value;cfg.LampSize=(int)sz.Value;sim=!sim||simGreen||simBlue;simGreen=false;simBlue=false;UpdateAlarm();});p.Controls.Add(test,0,7);p.Controls.Add(Btn("Simular verde",delegate{cfg.Blink=freq.Value;cfg.Glow=(int)glow.Value;cfg.LampSize=(int)sz.Value;sim=!sim||!simGreen;simGreen=true;simBlue=false;UpdateAlarm();}),1,7);
+   p.Controls.Add(Btn("Simular azul",delegate{cfg.Blink=freq.Value;cfg.Glow=(int)glow.Value;cfg.LampSize=(int)sz.Value;sim=!sim||!simBlue;simBlue=true;simGreen=false;UpdateAlarm();}),0,8);
    Button ok=Btn("Salvar",delegate{
     cfg.Minutes=(int)min.Value;cfg.Blink=freq.Value;cfg.Glow=(int)glow.Value;cfg.LampSize=(int)sz.Value;cfg.NormalizeUiRules();
     try{using(RegistryKey k=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")){if(startup.Checked){k.SetValue("IshidaMapsMonitor",((char)34)+Util.Exe+((char)34)+" --startup");}else k.DeleteValue("IshidaMapsMonitor",false);}cfg.Startup=startup.Checked;}catch(Exception ex){MessageBox.Show(ex.Message);}

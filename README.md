@@ -1,7 +1,7 @@
 # GMAPS-MONITOR
 Desktop app to surveil your googlemaps pin, if some mf change it trying to ruin your life.
 
-## Ishida Maps Monitor v2.3.0
+## Ishida Maps Monitor v3.0.0
 
 Aplicativo desktop **Windows 7 SP1, 10 e 11, x64** (requer .NET Framework 4.8, TLS 1.2 e certificados atualizados). Independente de navegadores, WebView, automação web ou PowerShell em execução. A comunicação é HTTPS direto com a Places API e os dados públicos carregados pela página do Google Maps.
 
@@ -62,3 +62,9 @@ No Windows x64 com .NET Framework 4.8, execute `powershell -File build.ps1`. Par
 
 ### v2.3.2
 - Simular verde/vermelho mostra só a cor da simulação, mesmo com alertas reais pendentes (antes o vermelho real encobria o verde simulado).
+
+### v3.0.0
+- **Sem API do Google.** Nenhuma consulta à Places API, Perfil da Empresa ou OAuth; sem chave, sem cota, sem cobrança. Cada pin é lido da página pública do Google Maps renderizada pelo Chrome/Edge instalado (invisível, perfil temporário): nome, nota, total, distribuição por estrelas, endereço, telefone, status e avaliações visíveis.
+- Novas avaliações: com distribuição salva na referência, a comparação por estrelas é exata; sem ela, valem os cartões visíveis (nota + data relativa).
+- Sirene em três cores: **verde** = novas avaliações 5★ confirmadas; **azul** = a confirmar (falha de leitura, nota da nova avaliação não comprovada); **vermelho** = alteração adversa confirmada (status, nome, endereço, telefone, nota menor, avaliação abaixo de 5★, distribuição alterada). Alertas antigos só de contagem passam a azul. Botão "Simular azul".
+- Diferenças de formatação entre a referência antiga (API) e a página (telefone com +55, "Brasil" no endereço, 4,9/4.9) não geram alarme. Se a página não trouxer nome ou total, o HTML vai para `render-falha.html` na pasta de dados para diagnóstico.

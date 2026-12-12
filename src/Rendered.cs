@@ -78,17 +78,46 @@ public static class RenderedPage {
   }
   return list;
  }
- public static void Read(Shot s,string link,CancellationToken cancel){
-  if(s==null)return;
-  try{
-   string html=Dump(link,cancel);
-   if(html.Length<1000)throw new Exception("página vazia.");
-   int[] h=Histogram(html);int total;
-   if(h!=null&&Int32.TryParse(s.Reviews,out total)&&h.Sum()==total){s.PublicStarCounts=h;}
-   s.RenderedReviews=Reviews(html);
-   s.RenderedNote="Página renderizada: "+(h==null?"distribuição não encontrada":"distribuição "+String.Join(" | ",h.Select((n,i)=>(i+1)+"★ "+n).ToArray())+(s.PublicStarCounts==h?"":" (soma "+h.Sum()+" ≠ total "+s.Reviews+")"))+"; "+s.RenderedReviews.Count+" avaliações visíveis.";
-  }catch(OperationCanceledException){throw;}
-  catch(Exception e){s.RenderedNote="Página renderizada indisponível: "+e.Message;}
+ static string Text(string html){return HttpUtility.HtmlDecode(Regex.Replace(html??"","<[^>]+>"," ")).Replace('\u00a0',' ').Trim();}
+ static string Attr(string html,string prefix){Match m=Regex.Match(html,"aria-label=\""+Regex.Escape(prefix)+"\\s*([^\"]+)\"");return m.Success?Regex.Replace(HttpUtility.HtmlDecode(m.Groups[1].Value),@"\s+"," ").Trim():"";}
+ public static string Identity(string resolved,string existing){
+  if(!String.IsNullOrEmpty(existing))return existing;string id=MapsApi.PlaceIdFromLink(resolved);if(id!="")return id;string cid=MapsApi.Cid(resolved);if(cid!="")return "cid:"+cid;
+  Uri u;return Uri.TryCreate(resolved,UriKind.Absolute,out u)?"url:"+Util.Hash(u.AbsolutePath):"";
+ }
+ // Whole public snapshot from the rendered page: no Google API involved.
+ public static Shot Parse(string html,string identity,string url){
+  Shot s=new Shot(){Identity=identity,Url=url,Time=Util.Now(),ReadUtcTicks=DateTime.UtcNow.Ticks,PhotoMode="RENDER"};
+  foreach(Match m in Regex.Matches(html,@"<h1\b[^>]*>(.*?)</h1>",RegexOptions.Singleline)){string t=Text(m.Groups[1].Value);if(t!=""){s.Name=t;break;}}
+  int[] h=Histogram(html);
+  Match total=Regex.Match(html,@"aria-label=""\s*([\d\.\s\u00a0]+)\s+(?:avaliaç(?:ões|ão)|comentários?)\s*""",RegexOptions.IgnoreCase);
+  int n=total.Success?Num(total.Groups[1].Value):-1;
+  if(h!=null){if(n<0||n==h.Sum())n=h.Sum();else h=null;}
+  if(n>=0)s.Reviews=n.ToString(CultureInfo.InvariantCulture);
+  if(h!=null)s.PublicStarCounts=h;
+  Match r=Regex.Match(html,@"aria-label=""\s*(\d)[,\.](\d)\s+estrelas?\s*""");if(r.Success)s.Rating=r.Groups[1].Value+"."+r.Groups[2].Value;
+  s.Address=Attr(html,"Endereço:");s.Phone=Attr(html,"Telefone:");
+  string plain=Text(html);
+  s.Status=Regex.IsMatch(plain,@"Fechado permanentemente|Permanentemente fechado",RegexOptions.IgnoreCase)?"CLOSED_PERMANENTLY":Regex.IsMatch(plain,@"Fechado temporariamente|Temporariamente fechado",RegexOptions.IgnoreCase)?"CLOSED_TEMPORARILY":"OPERATIONAL";
+  s.RenderedReviews=Reviews(html);
+  s.RenderedNote="Página renderizada: "+(h==null?"distribuição não encontrada":"distribuição "+String.Join(" | ",h.Select((x,i)=>(i+1)+"★ "+x).ToArray()))+"; "+s.RenderedReviews.Count+" avaliações visíveis.";
+  return s;
+ }
+ public static Shot Snapshot(string resolved,string identity,CancellationToken cancel){
+  string html=Dump(resolved,cancel);
+  Shot s=Parse(html,Identity(resolved,identity),resolved);
+  if(s.Name==""||s.Reviews==""){
+   try{Directory.CreateDirectory(Util.Root);File.WriteAllText(Path.Combine(Util.Root,"render-falha.html"),html,new UTF8Encoding(false));}catch{}
+   throw new Exception("a página renderizada não trouxe "+(s.Name==""?"o nome":"o total de avaliações")+" do local (HTML salvo em render-falha.html).");
+  }
+  return s;
+ }
+ // New reviews: exact star histogram when the reference has one, otherwise the visible review cards.
+ public static void CheckReviews(Shot baseline,Shot current){
+  if(baseline==null||current==null||Util.ReviewIncrease(baseline,current)==0)return;
+  current.PublicReviewEngine=MapsApi.ReviewEngine;current.PublicReviewCheckedUtc=DateTime.UtcNow.Ticks;
+  if(MapsApi.EvaluatePublicPage(baseline,current))return;
+  if(Evaluate(baseline,current))return;
+  current.PublicReviewResult="unknown";
  }
  // Visible cards: every card that may be newer than the reference must be five stars, and there must be at least as many as the increase.
  public static bool Evaluate(Shot baseline,Shot current){
