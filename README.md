@@ -59,3 +59,6 @@ No Windows x64 com .NET Framework 4.8, execute `powershell -File build.ps1`. Par
 ### v2.3.1
 - Leitura da página pública **renderizada**: quando o total de avaliações aumenta (ou a distribuição não foi obtida), o monitor abre o link do pin no Chrome/Edge instalado, em modo invisível e com perfil temporário, e lê do HTML renderizado a distribuição por estrelas e os cartões de avaliação visíveis (nota e data relativa). Se todas as avaliações possivelmente posteriores à referência forem 5 estrelas e cobrirem o aumento → verde; avaliação certamente nova abaixo de 5 → vermelho.
 - O detalhe do local mostra o resultado da renderização e o motivo da verificação de avaliações.
+
+### v2.3.2
+- Simular verde/vermelho mostra só a cor da simulação, mesmo com alertas reais pendentes (antes o vermelho real encobria o verde simulado).

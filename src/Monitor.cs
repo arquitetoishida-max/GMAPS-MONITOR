@@ -24,9 +24,9 @@ using System.Reflection;
 [assembly: AssemblyDescription("Monitor independente de locais no Google Maps")]
 [assembly: AssemblyCompany("Ishida")]
 [assembly: AssemblyProduct("Ishida Maps Monitor")]
-[assembly: AssemblyVersion("2.3.1.0")]
-[assembly: AssemblyFileVersion("2.3.1.0")]
-[assembly: AssemblyInformationalVersion("2.3.1")]
+[assembly: AssemblyVersion("2.3.2.0")]
+[assembly: AssemblyFileVersion("2.3.2.0")]
+[assembly: AssemblyInformationalVersion("2.3.2")]
 
 namespace IshidaMonitor {
 public class PageReview { public int Stars; public long PublishedUtc,UpdatedUtc; public string TextHash=""; }
@@ -495,10 +495,10 @@ public class MainForm : Form{
  void Acknowledge(){Util.Log("Alarmes reconhecidos pelo usuário");sim=false;foreach(Pin p in cfg.Pins)p.Alert=false;Persist();UpdateAlarm();RefreshList();}
  void UpdateAlarm(){
   if(exit)return;
-  bool active=sim,red=sim&&!simGreen;foreach(Pin p in cfg.Pins)if(p.Alert){active=true;if(!p.GreenAlert)red=true;}lampGreen=active&&!red;
+  bool active=sim,red=sim&&!simGreen;if(!sim)foreach(Pin p in cfg.Pins)if(p.Alert){active=true;if(!p.GreenAlert)red=true;}lampGreen=active&&!red; // simulation shows only its own colour, even with real alerts pending
   if(active){int interval=Math.Max(100,(int)(cfg.Blink*500));if(blink.Interval!=interval)blink.Interval=interval;if(!blink.Enabled)lit=true;lamp.Set(cfg.Glow,cfg.LampSize,lit,lampGreen);if(!lamp.Visible)lamp.Show();lamp.Layer(true);if(!blink.Enabled)blink.Start();}
   else{if(blink.Enabled)blink.Stop();lamp.Set(cfg.Glow,cfg.LampSize,false);if(!lamp.Visible)lamp.Show();lamp.Layer(false);}
-  string text=active?(lampGreen?"  NOVA AVALIAÇÃO DE 5 ESTRELAS":"  ALARME ATIVO — VERIFIQUE OS PINS"):"  VIGILÂNCIA DOS PINS";if(banner.Text!=text)banner.Text=text;Color color=active?(lampGreen?Color.DarkGreen:Color.Firebrick):Color.FromArgb(30,53,69);if(banner.BackColor!=color)banner.BackColor=color;
+  string text=active?(lampGreen?(sim?"  SIMULAÇÃO — NOVA AVALIAÇÃO DE 5 ESTRELAS":"  NOVA AVALIAÇÃO DE 5 ESTRELAS"):(sim?"  SIMULAÇÃO — ALARME VERMELHO":"  ALARME ATIVO — VERIFIQUE OS PINS")):"  VIGILÂNCIA DOS PINS";if(banner.Text!=text)banner.Text=text;Color color=active?(lampGreen?Color.DarkGreen:Color.Firebrick):Color.FromArgb(30,53,69);if(banner.BackColor!=color)banner.BackColor=color;
  }
  void Config(){
   int oldGlow=cfg.Glow,oldSize=cfg.LampSize;decimal oldBlink=cfg.Blink;bool accepted=false;
