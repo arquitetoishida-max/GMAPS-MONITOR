@@ -24,9 +24,9 @@ using System.Reflection;
 [assembly: AssemblyDescription("Monitor independente de locais no Google Maps")]
 [assembly: AssemblyCompany("Ishida")]
 [assembly: AssemblyProduct("Ishida Maps Monitor")]
-[assembly: AssemblyVersion("2.2.4.0")]
-[assembly: AssemblyFileVersion("2.2.4.0")]
-[assembly: AssemblyInformationalVersion("2.2.4")]
+[assembly: AssemblyVersion("2.2.5.0")]
+[assembly: AssemblyFileVersion("2.2.5.0")]
+[assembly: AssemblyInformationalVersion("2.2.5")]
 
 namespace IshidaMonitor {
 public class PageReview { public int Stars; public long PublishedUtc,UpdatedUtc; public string TextHash=""; }

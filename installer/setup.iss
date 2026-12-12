@@ -1,11 +1,11 @@
 ﻿#define AppName "Ishida Maps Monitor"
-#define AppVersion "2.2.4"
+#define AppVersion "2.2.5"
 [Setup]
 AppId={{65CF9DCC-71FB-49F2-8311-14F671F7494F}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Ishida
-VersionInfoVersion=2.2.4.0
+VersionInfoVersion=2.2.5.0
 VersionInfoDescription=Ishida Maps Monitor — Instalador
 VersionInfoCompany=Ishida
 DefaultDirName={autopf}\Ishida Maps Monitor
@@ -24,6 +24,8 @@ MinVersion=6.1sp1
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 CloseApplications=yes
+RestartApplications=no
+SetupMutex=Local\IshidaMapsMonitor_Setup_v1
 AppMutex=Local\IshidaMapsMonitor_v1
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
@@ -40,6 +42,62 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\IshidaMapsMonitor.exe"; Description: "Abrir Ishida Maps Monitor"; Flags: nowait postinstall skipifsilent
 [Code]
+var
+  PreviousExe, InstalledExe: String;
+  UpgradeCompleted: Boolean;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Candidate: String;
+  Index: Integer;
+begin
+  if CurStep = ssInstall then
+  begin
+    { Move the previous binary out of the final filename before extraction.
+      A unique sibling backup avoids MoveFile ERROR_ALREADY_EXISTS (183).
+      User data lives outside {app} and is not touched. }
+    if CheckForMutexes('Local\IshidaMapsMonitor_v1') then
+      RaiseException('Encerre o Ishida Maps Monitor pela bandeja e tente novamente.');
+    InstalledExe := ExpandConstant('{app}\IshidaMapsMonitor.exe');
+    if FileExists(InstalledExe) then
+    begin
+      Candidate := InstalledExe + '.upgrade.bak';
+      Index := 0;
+      while FileExists(Candidate) or DirExists(Candidate) do
+      begin
+        Index := Index + 1;
+        Candidate := InstalledExe + '.upgrade.' + IntToStr(Index) + '.bak';
+      end;
+      if not RenameFile(InstalledExe, Candidate) then
+        RaiseException('Nao foi possivel reservar o executavel anterior. Encerre o monitor e tente novamente.');
+      PreviousExe := Candidate;
+      Log('Previous executable reserved: ' + PreviousExe);
+    end;
+  end
+  else if CurStep = ssDone then
+    UpgradeCompleted := True;
+end;
+
+procedure DeinitializeSetup;
+begin
+  if PreviousExe <> '' then
+  begin
+    if UpgradeCompleted and FileExists(InstalledExe) then
+    begin
+      if not DeleteFile(PreviousExe) then
+        Log('Previous executable backup preserved: ' + PreviousExe);
+    end
+    else if not FileExists(InstalledExe) then
+    begin
+      if not RenameFile(PreviousExe, InstalledExe) then
+        Log('Could not restore previous executable; backup preserved: ' + PreviousExe)
+      else
+        Log('Previous executable restored.');
+    end
+    else
+      Log('Installation did not complete; previous executable backup preserved: ' + PreviousExe);
+  end;
+end;
 function InitializeSetup(): Boolean;
 var Release: Cardinal;
 begin

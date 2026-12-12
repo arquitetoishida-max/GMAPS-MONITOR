@@ -37,6 +37,30 @@ jobs:
         run: |
           & 'C:\InnoSetup622\ISCC.exe' installer/setup.iss
           if ($LASTEXITCODE -ne 0) { throw 'Installer compilation failed.' }
+      - name: Test installer over existing executable
+        shell: powershell
+        run: |
+          $setup = (Resolve-Path dist/IshidaMapsMonitor_Setup.exe).Path
+          $target = Join-Path $env:RUNNER_TEMP 'IshidaMonitorUpgradeTest'
+          $data = Join-Path $env:LOCALAPPDATA 'Ishida Maps Monitor'
+          $exe = Join-Path $target 'IshidaMapsMonitor.exe'
+          $args = @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/TASKS=""', ('/DIR="' + $target + '"'))
+          $expected = (Get-FileHash dist/IshidaMapsMonitor.exe).Hash
+          New-Item -ItemType Directory -Force $data | Out-Null
+          $sentinel = Join-Path $data 'installer-upgrade-test.txt'
+          Set-Content -LiteralPath $sentinel -Value 'preserve local data'
+          $first = Start-Process $setup -ArgumentList $args -Wait -PassThru
+          if ($first.ExitCode -ne 0) { throw "Fresh install failed: $($first.ExitCode)" }
+          if ((Get-FileHash $exe).Hash -ne $expected) { throw 'Fresh executable mismatch.' }
+          Set-Content -LiteralPath $exe -Value 'old executable placeholder'
+          $backup = $exe + '.upgrade.bak'
+          Set-Content -LiteralPath $backup -Value 'preserve existing backup'
+          $second = Start-Process $setup -ArgumentList $args -Wait -PassThru
+          if ($second.ExitCode -ne 0) { throw "Upgrade failed: $($second.ExitCode)" }
+          if ((Get-FileHash $exe).Hash -ne $expected) { throw 'Upgrade executable mismatch.' }
+          if ((Get-Content -Raw $sentinel).Trim() -ne 'preserve local data') { throw 'Local data changed.' }
+          if ((Get-Content -Raw $backup).Trim() -ne 'preserve existing backup') { throw 'Existing backup changed.' }
+          if (Test-Path ($exe + '.upgrade.1.bak')) { throw 'Successful upgrade did not remove its temporary backup.' }
       - name: Package checksums
         shell: powershell
         run: Get-FileHash dist\IshidaMapsMonitor*.exe -Algorithm SHA256 | Format-Table -AutoSize | Out-File dist\SHA256.txt -Encoding utf8

@@ -1,7 +1,7 @@
 # GMAPS-MONITOR
 Desktop app to surveil your googlemaps pin, if some mf change it trying to ruin your life.
 
-## Ishida Maps Monitor v2.2.4
+## Ishida Maps Monitor v2.2.5
 
 Aplicativo desktop **Windows 7 SP1, 10 e 11, x64** (requer .NET Framework 4.8, TLS 1.2 e certificados atualizados). Independente de navegadores, WebView, automação web ou PowerShell em execução. A comunicação é HTTPS direto com a Places API e os dados públicos carregados pela página do Google Maps.
 
@@ -46,3 +46,6 @@ No Windows x64 com .NET Framework 4.8, execute `powershell -File build.ps1`. Par
 - Consulta HTTPS anônima dos dados anunciados na página pública do pin (sem navegador, Gmail ou OAuth). Guarda a distribuição por estrela e IDs/textos em hash, notas e datas dos comentários disponíveis. A contagem por estrela é completa quando validada contra o total Places; a lista de comentários pode ser limitada pelo Google.
 - Saldo de novas avaliações exclusivamente na faixa de cinco estrelas dispara verde; mudanças de outras notas, edições detectadas e outros problemas permanecem vermelhos. Não deduz a nota por média arredondada.
 - Referências antigas sem distribuição são enriquecidas apenas quando total e média coincidem; alertas antigos sem evidência não são reclassificados por suposição. Se Google alterar o formato da página, a fonte é marcada indisponível e a verificação da Places API continua.
+
+### v2.2.5
+- Correção do instalador: reserva temporariamente o executável anterior em nome de arquivo exclusivo antes da extração, impedindo conflito de nome ao atualizar. Em falha ou cancelamento, restaura o executável anterior se o destino estiver livre; caso contrário, preserva a cópia. Impede instâncias simultâneas do instalador. Não altera a lógica do monitor nem os dados locais.
