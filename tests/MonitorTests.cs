@@ -41,7 +41,7 @@ namespace IshidaMonitor {
    long b2=p2.NextUtcTicks,b3=p3.NextUtcTicks;Util.SetPinInterval(p1,15,now);cfg.Minutes=300;
    Yes(p1.Minutes==15&&p2.Minutes==120&&p3.Minutes==60&&p2.NextUtcTicks==b2&&p3.NextUtcTicks==b3);
    Settings saved=Util.Json.Deserialize<Settings>(Util.Json.Serialize(cfg));Yes(saved.Pins[0].Minutes==15&&saved.Pins[1].Minutes==120&&saved.Pins[2].Minutes==60);Yes(saved.Pins[1].NextUtcTicks==b2&&saved.Pins[2].NextUtcTicks==b3);
-   Eq(Util.Version,"2.2.3");
+   Eq(Util.Version,"2.2.4");
    Shot first=new Shot(){Status="OPERATIONAL",Reviews="1",Rating="4",ReviewStars=new Dictionary<string,int>{{"a",4}}};
    Shot second=new Shot(){Status="OPERATIONAL",Reviews="2",Rating="4.5",ReviewStars=new Dictionary<string,int>{{"a",4},{"b",5}}};
    Yes(Util.FiveStarOnly(first,second));Yes(Util.Delta(first,second).Contains("5 estrela"));Yes(Util.Json.Deserialize<Shot>(Util.Json.Serialize(second)).ReviewStars["b"]==5);second.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(first,second));second.Status="OPERATIONAL";second.ReviewStars["b"]=4;Yes(!Util.FiveStarOnly(first,second));second.ReviewStars=null;Yes(!Util.FiveStarOnly(first,second));
@@ -60,6 +60,23 @@ namespace IshidaMonitor {
    oldReview.Reviews="95";newReview.Reviews="96";publicData=Util.Json.Deserialize<Dictionary<string,object>>("{\"id\":\"ChIJtest\",\"userRatingCount\":96,\"reviews\":[{\"name\":\"places/ChIJtest/reviews/new\",\"publishTime\":\"2026-12-12T14:51:39Z\",\"rating\":5}]}");
    MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);if(newReview.PublicReviewResult!="five")throw new Exception(newReview.PublicReviewNote);Yes(Util.FiveStarOnly(oldReview,newReview));
    Shot cached=Util.Json.Deserialize<Shot>(Util.Json.Serialize(newReview));Yes(Util.FiveStarOnly(oldReview,cached));oldReview.Reviews="96";Yes(!Util.FiveStarOnly(oldReview,cached));
+   // Public page fixture reconstructed without personal data.
+   object[] rootPage=new object[7],placePage=new object[176],summary=new object[9],reviewsPage=new object[10];
+   rootPage[6]=placePage;placePage[78]="ChIJtest";placePage[4]=summary;summary[8]=96;placePage[175]=reviewsPage;reviewsPage[3]=new int[]{3,0,0,0,93};
+   object[] details=new object[16];details[0]=new int[]{5};details[15]=new object[]{new object[]{"Example"}};
+   object[] dataRow=new object[]{"review-test",new object[]{null,null,1797094299000000L,1797094299000000L},details};
+   reviewsPage[9]=new object[]{new object[]{new object[]{new object[]{dataRow}}}};
+   Shot pageShot=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="96",ReadUtcTicks=afterUtc};
+   MapsApi.ParsePublicPage(pageShot,")]}'\n"+Util.Json.Serialize(rootPage));Yes(Util.ValidStarCounts(pageShot));Yes(pageShot.PublicStarCounts[4]==93);Yes(pageShot.PublicPageReviews.Count==1);
+   Shot priorPage=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="95",PublicStarCounts=new int[]{3,0,0,0,92},ReadUtcTicks=beforeUtc};
+   Yes(MapsApi.EvaluatePublicPage(priorPage,pageShot));Eq(pageShot.PublicReviewResult,"histogram");Yes(Util.FiveStarOnly(priorPage,pageShot));
+   Shot serialized=Util.Json.Deserialize<Shot>(Util.Json.Serialize(pageShot));Yes(serialized.PublicStarCounts[4]==93&&serialized.PublicPageReviews.Count==1);
+   priorPage.PublicStarCounts=new int[]{2,0,0,0,93};Yes(MapsApi.EvaluatePublicPage(priorPage,pageShot));Eq(pageShot.PublicReviewResult,"other");Yes(!Util.FiveStarOnly(priorPage,pageShot));
+   priorPage.PublicStarCounts=new int[]{3,0,0,0,92};pageShot.Status="CLOSED_PERMANENTLY";Yes(MapsApi.EvaluatePublicPage(priorPage,pageShot));Yes(!Util.FiveStarOnly(priorPage,pageShot));pageShot.Status="OPERATIONAL";
+   priorPage.PublicStarCounts=null;pageShot.PublicReviewResult="unknown";Yes(MapsApi.EvaluatePublicPage(priorPage,pageShot));Eq(pageShot.PublicReviewResult,"five");
+   bool wrongIdentity=false;try{MapsApi.ParsePublicPage(new Shot(){Identity="ChIJwrong",Reviews="96"},Util.Json.Serialize(rootPage));}catch{wrongIdentity=true;}Yes(wrongIdentity);
+   Eq(MapsApi.PublicPreload("<link rel=preload href=\"/maps/preview/place?a=1&amp;b=2\">","https://www.google.com/maps/place/Test"),"https://www.google.com/maps/preview/place?a=1&b=2");
+   Eq(MapsApi.PublicPreload("<link href=\"https://evil.example/maps/preview/place\">","https://www.google.com/maps/place/Test"),"");
    string oldRoot=Util.Root,oldFile=Util.FileName;
    string temp=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"IshidaMonitorTest-"+Guid.NewGuid().ToString("N"));
    try{

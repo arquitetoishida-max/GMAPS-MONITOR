@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections;
+using System.Linq;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -23,12 +24,14 @@ using System.Reflection;
 [assembly: AssemblyDescription("Monitor independente de locais no Google Maps")]
 [assembly: AssemblyCompany("Ishida")]
 [assembly: AssemblyProduct("Ishida Maps Monitor")]
-[assembly: AssemblyVersion("2.2.3.0")]
-[assembly: AssemblyFileVersion("2.2.3.0")]
-[assembly: AssemblyInformationalVersion("2.2.3")]
+[assembly: AssemblyVersion("2.2.4.0")]
+[assembly: AssemblyFileVersion("2.2.4.0")]
+[assembly: AssemblyInformationalVersion("2.2.4")]
 
 namespace IshidaMonitor {
+public class PageReview { public int Stars; public long PublishedUtc,UpdatedUtc; public string TextHash=""; }
 public class Shot {
+ public int[] PublicStarCounts=null; public Dictionary<string,PageReview> PublicPageReviews=null; public string PublicMapUrl="",PublicPageNote="";
  public Dictionary<string,int> ReviewStars=null; public string ReviewError="";
  public long ReadUtcTicks=0; public string PublicReviewReference="",PublicReviewResult="",PublicReviewNote=""; public long PublicReviewCheckedUtc=0;
  public string Name="",Status="",Address="",Phone="",Rating="",Reviews="",PhotoCount="",PhotoSample="",Url="",Identity="",Time="",PhotoMode="",PhotoError="";
@@ -80,6 +83,8 @@ public static class Util {
    HashSet<string> known=new HashSet<string>(a.PhotoSample.Split('|'));int n=0;foreach(string x in b.PhotoSample.Split('|'))if(x!=""&&!known.Contains(x))n++;
    if(n>0)r.Add("Fotos: "+n+" imagem(ns) recém-observada(s) "+(b.PhotoMode=="GBP"?"no perfil empresarial":"na amostra pública; pode ser reordenação"));
   }
+  if(PublicReviewEdits(a,b)>0)r.Add("Avaliações públicas editadas: "+PublicReviewEdits(a,b));
+  if(a.PublicStarCounts!=null&&b.PublicStarCounts!=null&&a.Reviews==b.Reviews&&!SameStarCounts(a.PublicStarCounts,b.PublicStarCounts))r.Add("Distribuição das estrelas alterada");
   if(a.ReviewStars!=null&&b.ReviewStars!=null){
    int added=0,removed=0,edited=0;int[] stars=new int[6];
    foreach(var x in b.ReviewStars){int old;if(!a.ReviewStars.TryGetValue(x.Key,out old)){added++;if(x.Value>=1&&x.Value<=5)stars[x.Value]++;}else if(x.Value!=old)edited++;}
@@ -100,8 +105,11 @@ public static class Util {
   return after-before;
  }
  public static string ReviewReference(Shot a){return a==null?"":a.Time+"|"+a.ReadUtcTicks+"|"+a.Identity+"|"+a.Reviews;}
+ public static bool SameStarCounts(int[] a,int[] b){if(a==null||b==null||a.Length!=5||b.Length!=5)return false;for(int i=0;i<5;i++)if(a[i]!=b[i])return false;return true;}
+ public static bool ValidStarCounts(Shot s){int total;if(s==null||s.PublicStarCounts==null||s.PublicStarCounts.Length!=5||!Int32.TryParse(s.Reviews,out total)||total<0)return false;long sum=0;foreach(int n in s.PublicStarCounts){if(n<0)return false;sum+=n;}return sum==total;}
+ public static int PublicReviewEdits(Shot a,Shot b){if(a==null||b==null||a.PublicPageReviews==null||b.PublicPageReviews==null)return 0;int n=0;foreach(var item in b.PublicPageReviews){PageReview old;var cur=item.Value;if(a.PublicPageReviews.TryGetValue(item.Key,out old)&&old!=null&&cur!=null&&(old.Stars!=cur.Stars||(old.TextHash!=""&&cur.TextHash!=""&&old.TextHash!=cur.TextHash&&cur.UpdatedUtc>old.UpdatedUtc)))n++;}return n;}
  public static bool ReviewOnlyChange(Shot a,Shot b){
-  if(ReviewIncrease(a,b)==0||b.ReviewError!=""||b.PhotoError!="")return false;
+  if(ReviewIncrease(a,b)==0||b.ReviewError!=""||b.PhotoError!=""||PublicReviewEdits(a,b)>0)return false;
   if(a.Status!="OPERATIONAL"||a.Status!=b.Status||a.Name!=b.Name||a.Address!=b.Address||a.Phone!=b.Phone||a.Identity!=b.Identity||a.PhotoMode!=b.PhotoMode||a.PhotoCount!=b.PhotoCount||a.PhotoSample!=b.PhotoSample)return false;
   double x,y;if(Double.TryParse(a.Rating,NumberStyles.Float,CultureInfo.InvariantCulture,out x)&&Double.TryParse(b.Rating,NumberStyles.Float,CultureInfo.InvariantCulture,out y)&&y<x)return false;
   return true;
@@ -114,7 +122,7 @@ public static class Util {
    int added=0;foreach(var cur in b.ReviewStars)if(!a.ReviewStars.ContainsKey(cur.Key)){if(cur.Value!=5)return false;added++;}
    return added==after-before;
   }
-  return b.PublicReviewReference==ReviewReference(a)&&(b.PublicReviewResult=="five"||b.PublicReviewResult=="manual");
+  return b.PublicReviewReference==ReviewReference(a)&&(b.PublicReviewResult=="five"||b.PublicReviewResult=="histogram"||b.PublicReviewResult=="manual");
  }
  public static bool PendingReviewOnly(Pin p){
   if(p==null||!p.Alert||p.GreenAlert||p.AlertText==""||p.Signature=="")return false;
@@ -318,7 +326,7 @@ public class MainForm : Form{
  string PinDetails(Pin p){if(p==null)return "Adicione um pin, aguarde a leitura e clique Salvar status para estabelecer a referência.";
   Shot s=p.Current;StringBuilder b=new StringBuilder();b.AppendLine(p.Label+"  |  Última tentativa: "+(p.LastTry==""?"—":p.LastTry));
   if(p.Error!="")b.AppendLine("Falha: "+p.Error);if(p.PlaceId=="")b.AppendLine("Identificação pendente. Use Editar local.");else b.AppendLine("Place ID: "+p.PlaceId);b.AppendLine("Link: "+p.Url);
-  if(s!=null){b.AppendLine("Última leitura válida: "+s.Time+"  |  "+Util.Status(s));b.AppendLine("Nota: "+(s.Rating==""?"indisponível":s.Rating)+"  |  Avaliações: "+(s.Reviews==""?"indisponível":s.Reviews)+"  |  Fotos: "+(s.PhotoCount!=""?s.PhotoCount:s.PhotoSample!=""?s.PhotoSample.Split('|').Length+" na amostra":"indisponível"));b.AppendLine(s.Address+"  "+s.Phone);if(s.PhotoMode!="")b.AppendLine("Fotos: "+(s.PhotoMode=="GBP"?"Perfil empresarial completo":"Amostra pública de até 10 fotos"));if(s.PhotoError!="")b.AppendLine("Falha nas fotos: "+s.PhotoError);if(s.ReviewError!="")b.AppendLine("Falha nas avaliações individuais: "+s.ReviewError);else b.AppendLine(s.ReviewStars==null?(s.PublicReviewNote==""?"Notas individuais: consulta por amostra quando o total aumenta.":s.PublicReviewNote):"Avaliações individuais confirmadas: "+s.ReviewStars.Count);}
+  if(s!=null){b.AppendLine("Última leitura válida: "+s.Time+"  |  "+Util.Status(s));b.AppendLine("Nota: "+(s.Rating==""?"indisponível":s.Rating)+"  |  Avaliações: "+(s.Reviews==""?"indisponível":s.Reviews)+"  |  Fotos: "+(s.PhotoCount!=""?s.PhotoCount:s.PhotoSample!=""?s.PhotoSample.Split('|').Length+" na amostra":"indisponível"));b.AppendLine(s.Address+"  "+s.Phone);if(Util.ValidStarCounts(s))b.AppendLine("Distribuição pública: "+String.Join(" | ",s.PublicStarCounts.Select((n,i)=>(i+1)+"★: "+n).ToArray()));if(s.PublicPageNote!="")b.AppendLine(s.PublicPageNote);if(s.PhotoMode!="")b.AppendLine("Fotos: "+(s.PhotoMode=="GBP"?"Perfil empresarial completo":"Amostra pública de até 10 fotos"));if(s.PhotoError!="")b.AppendLine("Falha nas fotos: "+s.PhotoError);if(s.ReviewError!="")b.AppendLine("Falha nas avaliações individuais: "+s.ReviewError);else b.AppendLine(s.ReviewStars==null?(s.PublicReviewNote==""?"Notas individuais: consulta por amostra quando o total aumenta.":s.PublicReviewNote):"Avaliações individuais confirmadas: "+s.ReviewStars.Count);}
   b.AppendLine(p.Baseline==null?"REFERÊNCIA NÃO SALVA — clique Salvar status após confirmar o local.":"Referência: "+p.Baseline.Time+" | "+Util.Status(p.Baseline));
   if(p.AlertText!="")b.AppendLine("Último alerta: "+p.AlertText);return b.ToString();
  }
@@ -397,7 +405,7 @@ public class MainForm : Form{
      }
     }
     if(id==""){BeginInvoke((MethodInvoker)delegate{validating=false;Tick();});return;}
-    Shot shot=api.Query(id,resource);string expectedCid=MapsApi.Cid(resolved),actualCid=MapsApi.Cid(shot.Url);if(expectedCid!=""&&actualCid!=""&&expectedCid!=actualCid)throw new Exception("O local escolhido não corresponde ao identificador do link.");if(String.IsNullOrEmpty(shot.Name)||shot.Name==id)throw new Exception("O Google Maps não retornou um título publicado para este local.");
+    Shot shot=api.Query(id,resource);if(resource=="")api.ReadPublicPage(shot,resolved);string expectedCid=MapsApi.Cid(resolved),actualCid=MapsApi.Cid(shot.Url);if(expectedCid!=""&&actualCid!=""&&expectedCid!=actualCid)throw new Exception("O local escolhido não corresponde ao identificador do link.");if(String.IsNullOrEmpty(shot.Name)||shot.Name==id)throw new Exception("O Google Maps não retornou um título publicado para este local.");
     if(shot.PhotoError!=""&&resource!="")throw new Exception("Não foi possível confirmar o perfil empresarial: "+shot.PhotoError);
     string finalId=id;BeginInvoke((MethodInvoker)delegate{
      if(exit)return;validating=false;if(owner.IsDisposed){Tick();return;}
@@ -433,7 +441,7 @@ public class MainForm : Form{
   Thread t=new Thread(delegate(){MapsApi api=new MapsApi(key,cid,secret,refresh,shutdown.Token);foreach(Pin p in pins){if(exit)return;Shot s=null;string error="";int revision=p.Revision;string resolved=p.PlaceId,link=p.Url,resource=p.BusinessResource;try{
    if(resolved==""){string u=api.ResolveLink(link);resolved=MapsApi.PlaceIdFromLink(u);if(resolved=="")resolved=api.ExactCid(u);}
    if(resolved=="")throw new Exception("O link não contém um Place ID inequívoco. Use Editar local.");
-   s=api.Query(resolved,resource);if(resource=="")api.CheckPublicReviews(p.Baseline,s,p.Current,manual);
+   s=api.Query(resolved,resource);if(resource==""){api.ReadPublicPage(s,p.Current!=null&&p.Current.PublicMapUrl!=""?p.Current.PublicMapUrl:link);api.CheckPublicReviews(p.Baseline,s,p.Current,manual);}
   }catch(Exception ex){error=ex.Message;}
    Shot result=s;string err=error;string id=resolved;try{BeginInvoke((MethodInvoker)delegate{if(exit||!cfg.Pins.Contains(p)||p.Revision!=revision)return;if(p.PlaceId=="")p.PlaceId=id;Apply(p,result,err);});}catch{return;}
   }try{BeginInvoke((MethodInvoker)delegate{running=false;Tick();});}catch{}});
@@ -443,6 +451,11 @@ public class MainForm : Form{
   if(exit||!cfg.Pins.Contains(p))return;p.LastTry=Util.Now();p.Error=error;Util.SetNext(p,DateTime.UtcNow,cfg.Minutes);
   string delta="";
   if(s!=null){
+   // Preserve the existing reference, filling only previously unavailable review metadata when totals match.
+   if(p.Baseline!=null&&p.Baseline.Identity==s.Identity&&p.Baseline.Reviews==s.Reviews&&p.Baseline.Rating==s.Rating&&p.Baseline.PublicStarCounts==null&&Util.ValidStarCounts(s)){
+    p.Baseline.PublicStarCounts=(int[])s.PublicStarCounts.Clone();
+    p.Baseline.PublicPageReviews=s.PublicPageReviews;
+   }
    p.Current=s;p.Label=s.Name;
    if(p.Baseline!=null)delta=Util.Delta(p.Baseline,s);if(p.Baseline!=null&&s.ReviewError!="")delta+=(delta==""?"":"\r\n")+"FALHA NA CONSULTA DE AVALIAÇÕES: "+s.ReviewError;if(p.Baseline!=null&&s.PhotoError!="")delta+=(delta==""?"":"\r\n")+"FALHA NA CONSULTA DE FOTOS: "+s.PhotoError;
    if(p.Baseline==null&&s.Status=="CLOSED_PERMANENTLY")delta="Pin consta como permanentemente fechado (sem referência salva).";
@@ -450,7 +463,7 @@ public class MainForm : Form{
   bool confirmed=Util.FiveStarOnly(p.Baseline,s);string signature=delta;if(confirmed)signature+="|FIVE";else if(s!=null&&s.PublicReviewResult=="other"&&Util.ReviewIncrease(p.Baseline,s)>0)signature+="|OTHER";if(s!=null&&delta.Contains("Fotos:"))signature+="|"+s.PhotoSample;
   if(delta!=""&&signature!=p.Signature){
    bool positive=confirmed&&(!p.Alert||p.GreenAlert||Util.PendingReviewOnly(p));
-   if(positive)delta=(s.PublicReviewResult=="manual"?"Nova avaliação de 5 estrelas — confirmada pelo usuário ★★★★★":s.PublicReviewResult=="five"?"Nova avaliação de 5 estrelas encontrada na amostra pública ★★★★★":"Nova avaliação de 5 estrelas confirmada ★★★★★")+"\r\n"+delta;
+   if(positive)delta=(s.PublicReviewResult=="manual"?"Nova avaliação de 5 estrelas — confirmada pelo usuário ★★★★★":s.PublicReviewResult=="five"?"Nova avaliação de 5 estrelas encontrada na amostra pública ★★★★★":s.PublicReviewResult=="histogram"?"Saldo positivo: "+Util.ReviewIncrease(p.Baseline,s)+" nova(s) avaliação(ões) de 5 estrelas na distribuição pública ★★★★★":"Nova avaliação de 5 estrelas confirmada ★★★★★")+"\r\n"+delta;
    else if(s!=null&&Util.ReviewIncrease(p.Baseline,s)>0&&s.ReviewStars==null&&s.PublicReviewResult!="other")delta+="\r\nNota individual não confirmada na amostra pública.";
    else if(s!=null&&s.PublicReviewResult=="other")delta+="\r\nA amostra pública contém avaliação abaixo de 5 estrelas.";
    Util.Log("Alerta: "+p.Label+" | "+delta);p.Alert=true;p.GreenAlert=positive;p.AlertText=p.LastTry+" — "+delta+(p.AlertText==""?"":"\r\n"+p.AlertText);p.Signature=signature;

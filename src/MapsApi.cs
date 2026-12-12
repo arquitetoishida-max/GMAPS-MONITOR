@@ -104,12 +104,93 @@ public class MapsApi{
   if(!String.IsNullOrEmpty(business))try{s.ReviewStars=BusinessReviews(business);}catch(Exception e){s.ReviewError=e.Message;}
   return s;
  }
+ // Follow only the public preload URL advertised in the Maps HTML. No browser profile or authentication.
+ string ReadPage(Uri uri,CookieContainer cookies,string referer){
+  cancel.ThrowIfCancellationRequested();
+  HttpWebRequest req=(HttpWebRequest)WebRequest.Create(uri);req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;req.CookieContainer=cookies;req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;req.UserAgent="IshidaMapsMonitor/"+Util.Version;req.Headers["Accept-Language"]="pt-BR,pt;q=0.9";
+  if(referer!="")req.Referer=referer;
+  using(cancel.Register(delegate{req.Abort();}))using(HttpWebResponse response=(HttpWebResponse)req.GetResponse()){
+   if(response.StatusCode!=HttpStatusCode.OK)throw new Exception("HTTP "+(int)response.StatusCode);
+   using(StreamReader reader=new StreamReader(response.GetResponseStream(),Encoding.UTF8)){
+    char[] buffer=new char[4096];StringBuilder result=new StringBuilder();int n;
+    while((n=reader.Read(buffer,0,buffer.Length))>0){cancel.ThrowIfCancellationRequested();result.Append(buffer,0,n);if(result.Length>4000000)throw new Exception("Página maior que o limite.");}return result.ToString();
+   }
+  }
+ }
+ public static string PublicPreload(string html,string pageUrl){
+  Uri page;if(!Uri.TryCreate(pageUrl,UriKind.Absolute,out page)||!Util.ValidLink(pageUrl))return "";
+  foreach(Match link in Regex.Matches(html,@"<link\b[^>]*>",RegexOptions.IgnoreCase)){
+   Match href=Regex.Match(link.Value,@"\bhref\s*=\s*[""']([^""']+)[""']",RegexOptions.IgnoreCase);
+   if(!href.Success)continue;Uri uri;
+   if(!Uri.TryCreate(page,HttpUtility.HtmlDecode(href.Groups[1].Value),out uri))continue;
+   if(uri.Scheme=="https"&&uri.IsDefaultPort&&uri.UserInfo==""&&uri.Host==page.Host&&uri.AbsolutePath=="/maps/preview/place")return uri.AbsoluteUri;
+  }return "";
+ }
+ public void ReadPublicPage(Shot s,string link){
+  if(s==null)return;
+  try{
+   string url=ResolveLink(link);Uri u=new Uri(url);
+   if(!Util.ValidLink(url)||!u.AbsolutePath.StartsWith("/maps/place/",StringComparison.Ordinal))throw new Exception("Necessário link público completo do local.");
+   UriBuilder builder=new UriBuilder(u);builder.Query="hl=pt-BR";builder.Fragment="";u=builder.Uri;
+   CookieContainer cookies=new CookieContainer();string html=ReadPage(u,cookies,"");string preload=PublicPreload(html,u.AbsoluteUri);
+   if(preload=="")throw new Exception("Página sem dados públicos de avaliações.");
+   string json=ReadPage(new Uri(preload),cookies,u.AbsoluteUri);
+   ParsePublicPage(s,json);
+   s.PublicMapUrl=u.AbsoluteUri;
+  }catch(Exception e){s.PublicPageNote="Distribuição pública indisponível: "+e.Message;}
+ }
+ static object At(object root,params int[] path){foreach(int i in path){System.Collections.IList a=root as System.Collections.IList;if(a==null||i<0||i>=a.Count)return null;root=a[i];}return root;}
+ static string AsText(object x){return x as string??"";}
+ static bool AsInt(object x,out int n){return Int32.TryParse(Convert.ToString(x,CultureInfo.InvariantCulture),NumberStyles.Integer,CultureInfo.InvariantCulture,out n);}
+ static long MicrosecondsToTicks(object x){long n;if(!Int64.TryParse(Convert.ToString(x,CultureInfo.InvariantCulture),out n)||n<=0||n>(DateTime.MaxValue.Ticks-621355968000000000L)/10)return 0;return 621355968000000000L+n*10;}
+ public static void ParsePublicPage(Shot s,string json){
+  if(json.StartsWith(")]}'",StringComparison.Ordinal)){int i=json.IndexOf('\n');if(i<0)throw new Exception("Resposta pública inválida.");json=json.Substring(i+1);}
+  object data=Util.Json.DeserializeObject(json);object place=At(data,6);int total,expected;
+  if(s.Identity==""||AsText(At(place,78))!=s.Identity||!AsInt(At(place,4,8),out total)||!Int32.TryParse(s.Reviews,out expected)||total!=expected||total<0)throw new Exception("Identidade ou total público divergente da API.");
+  System.Collections.IList dist=At(place,175,3) as System.Collections.IList;int[] counts=new int[5];long sum=0;
+  if(dist==null||dist.Count!=5)throw new Exception("Distribuição pública não encontrada.");
+  for(int i=0;i<5;i++){if(!AsInt(dist[i],out counts[i])||counts[i]<0)throw new Exception("Distribuição inválida.");sum+=counts[i];}
+  if(sum!=total)throw new Exception("Distribuição não corresponde ao total.");
+  Dictionary<string,PageReview> reviews=new Dictionary<string,PageReview>(StringComparer.Ordinal);
+  var list=At(place,175,9,0,0) as System.Collections.IList;
+  if(list!=null)foreach(object wrapped in list){
+   object row=At(wrapped,0);string id=AsText(At(row,0));int stars;long published=MicrosecondsToTicks(At(row,1,2)),updated=MicrosecondsToTicks(At(row,1,3));
+   if(id==""||!AsInt(At(row,2,0,0),out stars)||stars<1||stars>5||published==0)continue;
+   string comment=AsText(At(row,2,15,0,0));
+   reviews[Util.Hash(id)]=new PageReview(){Stars=stars,PublishedUtc=published,UpdatedUtc=updated,TextHash=comment==""?"":Util.Hash(comment)};
+  }
+  s.PublicStarCounts=counts;s.PublicPageReviews=reviews;
+  s.PublicPageNote="Página pública: distribuição de todas as "+total+" avaliações; "+reviews.Count+" comentários disponíveis nesta amostra.";
+ }
+ public static bool EvaluatePublicPage(Shot baseline,Shot current){
+  int increase=Util.ReviewIncrease(baseline,current);if(increase<1||baseline.Identity==""||baseline.Identity!=current.Identity||!Util.ValidStarCounts(current))return false;
+  current.PublicReviewReference=Util.ReviewReference(baseline);
+  int recent=0,five=0;
+  if(current.PublicPageReviews!=null&&baseline.ReadUtcTicks>0&&current.ReadUtcTicks>baseline.ReadUtcTicks)foreach(var item in current.PublicPageReviews){
+   PageReview r=item.Value;if(r.PublishedUtc<=baseline.ReadUtcTicks||r.PublishedUtc>current.ReadUtcTicks)continue;
+   if(baseline.PublicPageReviews!=null&&baseline.PublicPageReviews.ContainsKey(item.Key))continue;
+   recent++;if(r.Stars==5)five++;
+  }
+  if(recent>five){current.PublicReviewResult="other";current.PublicReviewNote="Página pública: nova avaliação abaixo de cinco estrelas.";return true;}
+  if(Util.ValidStarCounts(baseline)){
+   bool onlyFive=current.PublicStarCounts[4]-baseline.PublicStarCounts[4]==increase;
+   for(int i=0;i<4;i++)if(current.PublicStarCounts[i]!=baseline.PublicStarCounts[i])onlyFive=false;
+   if(!onlyFive||Util.PublicReviewEdits(baseline,current)>0||recent>increase){
+    current.PublicReviewResult="other";current.PublicReviewNote="Distribuição pública mudou além do saldo de cinco estrelas.";return true;
+   }
+   // Exact net balance, not an assertion that every individual comment could be retrieved.
+   current.PublicReviewResult="histogram";current.PublicReviewNote="Distribuição pública: +"+increase+" de 5 estrelas; demais notas sem alteração.";return true;
+  }
+  if(recent==increase&&five==increase){current.PublicReviewResult="five";current.PublicReviewNote="Página pública: "+five+" avaliação(ões) de 5 estrelas publicada(s) depois da referência.";return true;}
+  return false;
+ }
  public void CheckPublicReviews(Shot baseline,Shot current,Shot previous,bool force){
   int increase=Util.ReviewIncrease(baseline,current);if(increase==0)return;
+  if(EvaluatePublicPage(baseline,current))return;
   string reference=Util.ReviewReference(baseline);
   current.PublicReviewReference=reference;
   if(previous!=null&&previous.PublicReviewReference==reference&&previous.Reviews==current.Reviews&&
-     (previous.PublicReviewResult=="manual"||previous.PublicReviewResult=="five"||previous.PublicReviewResult=="other"||(!force&&previous.PublicReviewCheckedUtc>0&&previous.PublicReviewCheckedUtc<=DateTime.UtcNow.Ticks&&DateTime.UtcNow.Ticks-previous.PublicReviewCheckedUtc<TimeSpan.FromHours(6).Ticks))){
+     (previous.PublicReviewResult=="manual"||previous.PublicReviewResult=="five"||(previous.PublicReviewResult=="histogram"&&previous.Rating==current.Rating)||previous.PublicReviewResult=="other"||(!force&&previous.PublicReviewCheckedUtc>0&&previous.PublicReviewCheckedUtc<=DateTime.UtcNow.Ticks&&DateTime.UtcNow.Ticks-previous.PublicReviewCheckedUtc<TimeSpan.FromHours(6).Ticks))){
    current.PublicReviewResult=previous.PublicReviewResult;current.PublicReviewNote=previous.PublicReviewNote;current.PublicReviewCheckedUtc=previous.PublicReviewCheckedUtc;return;
   }
   current.PublicReviewCheckedUtc=DateTime.UtcNow.Ticks;
