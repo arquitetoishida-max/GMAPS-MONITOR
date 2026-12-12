@@ -41,7 +41,7 @@ namespace IshidaMonitor {
    long b2=p2.NextUtcTicks,b3=p3.NextUtcTicks;Util.SetPinInterval(p1,15,now);cfg.Minutes=300;
    Yes(p1.Minutes==15&&p2.Minutes==120&&p3.Minutes==60&&p2.NextUtcTicks==b2&&p3.NextUtcTicks==b3);
    Settings saved=Util.Json.Deserialize<Settings>(Util.Json.Serialize(cfg));Yes(saved.Pins[0].Minutes==15&&saved.Pins[1].Minutes==120&&saved.Pins[2].Minutes==60);Yes(saved.Pins[1].NextUtcTicks==b2&&saved.Pins[2].NextUtcTicks==b3);
-   Eq(Util.Version,"2.3.0");
+   Eq(Util.Version,"2.3.1");
    Shot first=new Shot(){Status="OPERATIONAL",Reviews="1",Rating="4",ReviewStars=new Dictionary<string,int>{{"a",4}}};
    Shot second=new Shot(){Status="OPERATIONAL",Reviews="2",Rating="4.5",ReviewStars=new Dictionary<string,int>{{"a",4},{"b",5}}};
    Yes(Util.FiveStarOnly(first,second));Yes(Util.Delta(first,second).Contains("5 estrela"));Yes(Util.Json.Deserialize<Shot>(Util.Json.Serialize(second)).ReviewStars["b"]==5);second.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(first,second));second.Status="OPERATIONAL";second.ReviewStars["b"]=4;Yes(!Util.FiveStarOnly(first,second));second.ReviewStars=null;Yes(!Util.FiveStarOnly(first,second));
@@ -95,6 +95,17 @@ namespace IshidaMonitor {
    // Retroactive: a pending red alert with sample/photo/failure lines can become green; other changes cannot.
    Pin retro=new Pin(){Alert=true,Signature="x",AlertText="2026-12-12 10:00:00 — Avaliações: 40 → 42\r\nFotos: 1 imagem(ns) recém-observada(s) na amostra pública; pode ser reordenação\r\nNota individual não confirmada na amostra pública.\r\n2026-12-12 09:00:00 — FALHA DE CONSULTA (não significa fechamento): x"};
    Yes(Util.PendingReviewOnly(retro));retro.AlertText+="\r\nTelefone: 1 → 2";Yes(!Util.PendingReviewOnly(retro));
+   // v2.3.1: rendered public page (HTML as dumped by headless Chrome).
+   string html="<div><tr role=\"img\" aria-label=\"5 estrelas, 93 avaliações\"></tr><tr aria-label=\"4 estrelas, 1 avaliação\"></tr><tr aria-label=\"3 estrelas, 0 avaliações\"></tr><tr aria-label=\"2 estrelas, 0 avaliações\"></tr><tr aria-label=\"1 estrelas, 2 avaliações\"></tr>"+
+    "<span aria-label=\"4,9 estrelas\"></span><div data-review-id=\"ChZDSUhNMG9nS0VJQ0FnTUR3\"><div data-review-id=\"ChZDSUhNMG9nS0VJQ0FnTUR3\"><span role=\"img\" aria-label=\"5 estrelas\"></span><span class=\"x\">5 horas atrás</span></div></div>"+
+    "<div data-review-id=\"ChZDSUhNMG9nS0VJQ0FnTUR4\"><span aria-label=\"5 estrelas\"></span><span>um dia atrás</span></div><div data-review-id=\"ChZDSUhNMG9nS0VJQ0FnTUR5\"><span aria-label=\"2 estrelas\"></span><span>2 meses atrás</span></div>"+new string(' ',1000)+"</div>";
+   int[] hist=RenderedPage.Histogram(html);Yes(hist!=null&&hist[4]==93&&hist[0]==2&&hist[3]==1);
+   var cards=RenderedPage.Reviews(html);Yes(cards.Count==3&&cards[0].Stars==5&&cards[2].Stars==2);
+   Shot rb=new Shot(){Identity="ChIJr",Reviews="94",ReadUtcTicks=new DateTime(2026,12,10,12,0,0,DateTimeKind.Utc).Ticks,Status="OPERATIONAL"};
+   Shot rc=new Shot(){Identity="ChIJr",Reviews="96",ReadUtcTicks=new DateTime(2026,12,12,20,0,0,DateTimeKind.Utc).Ticks,Status="OPERATIONAL",RenderedReviews=cards};
+   Yes(RenderedPage.Evaluate(rb,rc));Eq(rc.PublicReviewResult,"rendered");Yes(Util.FiveStarOnly(rb,rc));
+   cards[1].Stars=3;rc.PublicReviewResult="";Yes(RenderedPage.Evaluate(rb,rc));Eq(rc.PublicReviewResult,"other");
+   rb.Reviews="93";cards[1].Stars=5;rc.PublicReviewResult="";Yes(!RenderedPage.Evaluate(rb,rc));
    string oldRoot=Util.Root,oldFile=Util.FileName;
    string temp=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"IshidaMonitorTest-"+Guid.NewGuid().ToString("N"));
    try{

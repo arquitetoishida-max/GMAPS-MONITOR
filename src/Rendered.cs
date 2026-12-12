@@ -1,0 +1,110 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Threading;
+using System.Web;
+using Microsoft.Win32;
+
+namespace IshidaMonitor {
+public class RenderedReview { public string Id=""; public int Stars; public string When=""; public double MinHours=-1,MaxHours=-1; }
+// Opens the public pin page in the Chrome (or Edge) already installed, headless and with a temporary profile,
+// and reads the rendered HTML: star distribution and the visible review cards (stars + relative date).
+public static class RenderedPage {
+ public static string FindBrowser(){
+  var list=new List<string>();
+  foreach(RegistryKey root in new RegistryKey[]{Registry.CurrentUser,Registry.LocalMachine})foreach(string exe in new string[]{"chrome.exe","msedge.exe"}){
+   try{using(RegistryKey k=root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\"+exe)){if(k!=null){string v=k.GetValue("") as string;if(!String.IsNullOrEmpty(v))list.Add(v.Trim('"'));}}}catch{}
+  }
+  string pf=Environment.GetEnvironmentVariable("ProgramFiles")??"",pf86=Environment.GetEnvironmentVariable("ProgramFiles(x86)")??"",local=Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+  foreach(string b in new string[]{pf,pf86,local}){if(b=="")continue;list.Add(Path.Combine(b,@"Google\Chrome\Application\chrome.exe"));list.Add(Path.Combine(b,@"Microsoft\Edge\Application\msedge.exe"));}
+  foreach(string p in list)try{if(File.Exists(p))return p;}catch{}
+  return "";
+ }
+ public static string Dump(string url,CancellationToken cancel){
+  if(!Util.ValidLink(url))throw new Exception("Link inválido para renderização.");
+  string browser=FindBrowser();if(browser=="")throw new Exception("Chrome ou Edge não encontrado no computador.");
+  UriBuilder ub=new UriBuilder(url);var q=HttpUtility.ParseQueryString(ub.Query);q["hl"]="pt-BR";ub.Query=q.ToString();ub.Fragment="";
+  string profile=Path.Combine(Path.GetTempPath(),"IshidaMapsMonitor-render-"+Guid.NewGuid().ToString("N"));
+  var psi=new ProcessStartInfo(browser,"--headless --disable-gpu --no-first-run --no-default-browser-check --disable-extensions --mute-audio --lang=pt-BR --window-size=1280,2400 "+
+   "--user-data-dir=\""+profile+"\" --virtual-time-budget=25000 --timeout=45000 --dump-dom \""+ub.Uri.AbsoluteUri+"\""){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true,StandardOutputEncoding=Encoding.UTF8};
+  try{
+   using(Process p=Process.Start(psi)){
+    StringBuilder html=new StringBuilder();object gate=new object();
+    p.OutputDataReceived+=delegate(object s,DataReceivedEventArgs e){if(e.Data!=null)lock(gate){if(html.Length<8000000)html.AppendLine(e.Data);}};
+    p.ErrorDataReceived+=delegate{};p.BeginOutputReadLine();p.BeginErrorReadLine();
+    DateTime limit=DateTime.UtcNow.AddSeconds(75);
+    while(!p.WaitForExit(500)){
+     if(cancel.IsCancellationRequested||DateTime.UtcNow>limit){try{p.Kill();}catch{}cancel.ThrowIfCancellationRequested();throw new Exception("Tempo esgotado ao renderizar a página.");}
+    }
+    p.WaitForExit();lock(gate)return html.ToString();
+   }
+  }finally{try{if(Directory.Exists(profile))Directory.Delete(profile,true);}catch{}}
+ }
+ static int Num(string s){int n;return Int32.TryParse(Regex.Replace(s??"",@"[^\d]",""),NumberStyles.Integer,CultureInfo.InvariantCulture,out n)?n:-1;}
+ // "5 estrelas, 90.351 avaliações" (one per star row)
+ public static int[] Histogram(string html){
+  int[] c=new int[5];bool[] seen=new bool[5];
+  foreach(Match m in Regex.Matches(html,@"aria-label=""\s*([1-5])\s+estrelas?,\s*([\d\.\s ]+)\s+(?:avaliaç(?:ão|ões)|comentários?)\s*""",RegexOptions.IgnoreCase)){
+   int star=Int32.Parse(m.Groups[1].Value)-1;if(seen[star])continue;int n=Num(m.Groups[2].Value);if(n<0)continue;c[star]=n;seen[star]=true;
+  }
+  return seen.All(x=>x)?c:null;
+ }
+ // Age interval in hours for Portuguese relative dates ("4 dias atrás", "uma semana atrás", "há 2 horas").
+ public static bool Age(string text,out double min,out double max){
+  min=max=-1;string t=HttpUtility.HtmlDecode(text??"").ToLowerInvariant().Replace("editado","").Trim();
+  if(Regex.IsMatch(t,@"agora|segundos?")){min=0;max=1;return true;}
+  Match m=Regex.Match(t,@"(\d+|uma?|um)\s+(minuto|hora|dia|semana|m[eê]s|meses|ano)s?");if(!m.Success)return false;
+  int n=Char.IsDigit(m.Groups[1].Value[0])?Int32.Parse(m.Groups[1].Value):1;string u=m.Groups[2].Value;
+  bool month=u.StartsWith("m")&&!u.StartsWith("minuto");
+  double unit=u.StartsWith("minuto")?1.0/60:u=="hora"?1:u=="dia"?24:u=="semana"?168:month?720:8760;
+  // Google rounds down: "n unidades" means [n, n+1) units. Months/years use generous bounds.
+  min=month?n*672:u=="ano"?n*8760*0.95:n*unit;max=month?(n+1)*744:u=="ano"?(n+1)*8784:(n+1)*unit;
+  return true;
+ }
+ public static List<RenderedReview> Reviews(string html){
+  var list=new List<RenderedReview>();var ids=new List<KeyValuePair<string,int>>();var seen=new HashSet<string>();
+  foreach(Match m in Regex.Matches(html,@"data-review-id=""([^""]{6,200})"""))if(seen.Add(m.Groups[1].Value))ids.Add(new KeyValuePair<string,int>(m.Groups[1].Value,m.Index));
+  for(int i=0;i<ids.Count;i++){
+   int end=i+1<ids.Count?ids[i+1].Value:Math.Min(html.Length,ids[i].Value+60000);string seg=html.Substring(ids[i].Value,end-ids[i].Value);
+   Match st=Regex.Match(seg,@"aria-label=""\s*([1-5])\s+estrelas?\s*""",RegexOptions.IgnoreCase);
+   Match tm=Regex.Match(seg,@">\s*((?:editado\s+)?(?:há\s+)?(?:\d+|uma?|um)\s+(?:minuto|hora|dia|semana|m[eê]s|meses|ano)s?(?:\s+atrás)?|agora mesmo)\s*<",RegexOptions.IgnoreCase);
+   if(!st.Success||!tm.Success)continue;double a,b;if(!Age(tm.Groups[1].Value,out a,out b))continue;
+   list.Add(new RenderedReview(){Id=Util.Hash(ids[i].Key),Stars=Int32.Parse(st.Groups[1].Value),When=tm.Groups[1].Value.Trim(),MinHours=a,MaxHours=b});
+  }
+  return list;
+ }
+ public static void Read(Shot s,string link,CancellationToken cancel){
+  if(s==null)return;
+  try{
+   string html=Dump(link,cancel);
+   if(html.Length<1000)throw new Exception("página vazia.");
+   int[] h=Histogram(html);int total;
+   if(h!=null&&Int32.TryParse(s.Reviews,out total)&&h.Sum()==total){s.PublicStarCounts=h;}
+   s.RenderedReviews=Reviews(html);
+   s.RenderedNote="Página renderizada: "+(h==null?"distribuição não encontrada":"distribuição "+String.Join(" | ",h.Select((n,i)=>(i+1)+"★ "+n).ToArray())+(s.PublicStarCounts==h?"":" (soma "+h.Sum()+" ≠ total "+s.Reviews+")"))+"; "+s.RenderedReviews.Count+" avaliações visíveis.";
+  }catch(OperationCanceledException){throw;}
+  catch(Exception e){s.RenderedNote="Página renderizada indisponível: "+e.Message;}
+ }
+ // Visible cards: every card that may be newer than the reference must be five stars, and there must be at least as many as the increase.
+ public static bool Evaluate(Shot baseline,Shot current){
+  int increase=Util.ReviewIncrease(baseline,current);if(increase<1||current.RenderedReviews==null)return false;
+  DateTime cutoff=MapsApi.Cutoff(baseline);if(cutoff==DateTime.MinValue)return false;
+  DateTime read=current.ReadUtcTicks>0?new DateTime(current.ReadUtcTicks,DateTimeKind.Utc):DateTime.UtcNow;double elapsed=(read-cutoff).TotalHours;
+  int possible=0,five=0,surely=0;
+  foreach(var r in current.RenderedReviews){if(r.MinHours>=elapsed)continue;possible++;if(r.Stars==5)five++;if(r.MaxHours<=elapsed)surely++;}
+  current.PublicReviewReference=Util.ReviewReference(baseline);
+  if(possible>five&&surely>0){
+   // A card certainly newer than the reference with less than five stars.
+   foreach(var r in current.RenderedReviews)if(r.MaxHours<=elapsed&&r.Stars<5){current.PublicReviewResult="other";current.PublicReviewNote="Página renderizada: avaliação nova de "+r.Stars+" estrela(s) ("+r.When+").";return true;}
+  }
+  if(possible>=increase&&possible==five){current.PublicReviewResult="rendered";current.PublicReviewNote="Página renderizada: "+five+" avaliação(ões) recente(s) visível(is), todas de 5 estrelas; aumento do total: "+increase+".";return true;}
+  current.PublicReviewNote="Página renderizada: "+possible+" avaliação(ões) possivelmente nova(s) visível(is) ("+five+" de 5★) para aumento de "+increase+".";
+  return false;
+ }
+}
+}

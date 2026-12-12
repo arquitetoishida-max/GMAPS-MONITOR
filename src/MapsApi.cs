@@ -18,7 +18,7 @@ public class Candidate{
 public class MapsApi{
  readonly string key,clientId,secret,refresh;readonly CancellationToken cancel; string access="";DateTime expiry=DateTime.MinValue;
  const string Base="https://places.googleapis.com/v1/";
- public const string ReviewEngine="2.3";
+ public const string ReviewEngine="2.3.1";
  public MapsApi(string k,string c,string s,string r,CancellationToken cancellation=default(CancellationToken)){key=k;clientId=c;secret=s;refresh=r;cancel=cancellation;}
  static Dictionary<string,object> Dict(object o){return o as Dictionary<string,object>??new Dictionary<string,object>();}
  static Dictionary<string,object> Obj(Dictionary<string,object>d,string k){object o;return d.TryGetValue(k,out o)?Dict(o):new Dictionary<string,object>();}
@@ -198,6 +198,8 @@ public class MapsApi{
   }
   current.PublicReviewCheckedUtc=DateTime.UtcNow.Ticks;
   current.PublicReviewResult="unknown";current.PublicReviewNote="Nota individual não confirmada na amostra pública.";
+  // 0) Public page rendered by the installed Chrome/Edge: visible review cards with stars and relative dates.
+  string renderNote="";if(RenderedPage.Evaluate(baseline,current))return;renderNote=current.PublicReviewNote;current.PublicReviewResult="unknown";
   // 1) Official Place Details with reviews sorted by newest: the new reviews are the first ones returned.
   string newestNote="";
   try{
@@ -212,9 +214,9 @@ public class MapsApi{
    var d=Request(Base+"places/"+U(current.Identity)+"?languageCode=pt-BR","GET",null,"id,userRatingCount,reviews.name,reviews.rating,reviews.publishTime","",false);
    EvaluatePublicReviews(baseline,current,d);
   }catch(Exception e){current.PublicReviewNote="Amostra pública de avaliações indisponível: "+e.Message;}
-  if(current.PublicReviewResult=="unknown"&&newestNote!="")current.PublicReviewNote+=" "+newestNote;
+  if(current.PublicReviewResult=="unknown"){if(newestNote!="")current.PublicReviewNote+=" "+newestNote;if(renderNote!="")current.PublicReviewNote+=" "+renderNote;}
  }
- static DateTime Cutoff(Shot baseline){
+ public static DateTime Cutoff(Shot baseline){
   if(baseline.ReadUtcTicks>0&&baseline.ReadUtcTicks<=DateTime.MaxValue.Ticks)return new DateTime(baseline.ReadUtcTicks,DateTimeKind.Utc);
   DateTime local;if(DateTime.TryParseExact(baseline.Time,"yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.AssumeLocal,out local))return local.ToUniversalTime();
   return DateTime.MinValue;

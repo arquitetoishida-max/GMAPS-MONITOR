@@ -55,3 +55,7 @@ No Windows x64 com .NET Framework 4.8, execute `powershell -File build.ps1`. Par
 - Mudanças na amostra pública de fotos (reordenação ou fotos anexadas às novas avaliações) não impedem mais o verde. No Perfil Empresarial, fotos adicionadas são aceitas; removidas mantêm vermelho.
 - Reavaliação retroativa: alerta vermelho pendente (sem reconhecer e sem salvar referência) é recalculado na próxima consulta contra a referência original e passa a verde se as novas avaliações forem confirmadas como 5 estrelas. Linhas de falha transitória, amostra de fotos e "nota não confirmada" não bloqueiam; outras alterações (status, nome, endereço, telefone etc.) continuam vermelhas.
 - Resultados de verificações de versões anteriores não são reaproveitados; resultado incerto é refeito a cada 1 h (antes 6 h) ou pelo botão de verificação.
+
+### v2.3.1
+- Leitura da página pública **renderizada**: quando o total de avaliações aumenta (ou a distribuição não foi obtida), o monitor abre o link do pin no Chrome/Edge instalado, em modo invisível e com perfil temporário, e lê do HTML renderizado a distribuição por estrelas e os cartões de avaliação visíveis (nota e data relativa). Se todas as avaliações possivelmente posteriores à referência forem 5 estrelas e cobrirem o aumento → verde; avaliação certamente nova abaixo de 5 → vermelho.
+- O detalhe do local mostra o resultado da renderização e o motivo da verificação de avaliações.
