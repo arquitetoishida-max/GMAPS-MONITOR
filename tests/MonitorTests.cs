@@ -41,7 +41,7 @@ namespace IshidaMonitor {
    long b2=p2.NextUtcTicks,b3=p3.NextUtcTicks;Util.SetPinInterval(p1,15,now);cfg.Minutes=300;
    Yes(p1.Minutes==15&&p2.Minutes==120&&p3.Minutes==60&&p2.NextUtcTicks==b2&&p3.NextUtcTicks==b3);
    Settings saved=Util.Json.Deserialize<Settings>(Util.Json.Serialize(cfg));Yes(saved.Pins[0].Minutes==15&&saved.Pins[1].Minutes==120&&saved.Pins[2].Minutes==60);Yes(saved.Pins[1].NextUtcTicks==b2&&saved.Pins[2].NextUtcTicks==b3);
-   Eq(Util.Version,"2.2.5");
+   Eq(Util.Version,"2.3.0");
    Shot first=new Shot(){Status="OPERATIONAL",Reviews="1",Rating="4",ReviewStars=new Dictionary<string,int>{{"a",4}}};
    Shot second=new Shot(){Status="OPERATIONAL",Reviews="2",Rating="4.5",ReviewStars=new Dictionary<string,int>{{"a",4},{"b",5}}};
    Yes(Util.FiveStarOnly(first,second));Yes(Util.Delta(first,second).Contains("5 estrela"));Yes(Util.Json.Deserialize<Shot>(Util.Json.Serialize(second)).ReviewStars["b"]==5);second.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(first,second));second.Status="OPERATIONAL";second.ReviewStars["b"]=4;Yes(!Util.FiveStarOnly(first,second));second.ReviewStars=null;Yes(!Util.FiveStarOnly(first,second));
@@ -77,6 +77,24 @@ namespace IshidaMonitor {
    bool wrongIdentity=false;try{MapsApi.ParsePublicPage(new Shot(){Identity="ChIJwrong",Reviews="96"},Util.Json.Serialize(rootPage));}catch{wrongIdentity=true;}Yes(wrongIdentity);
    Eq(MapsApi.PublicPreload("<link rel=preload href=\"/maps/preview/place?a=1&amp;b=2\">","https://www.google.com/maps/place/Test"),"https://www.google.com/maps/preview/place?a=1&b=2");
    Eq(MapsApi.PublicPreload("<link href=\"https://evil.example/maps/preview/place\">","https://www.google.com/maps/place/Test"),"");
+   // v2.3: newest-sorted Place Details confirms two new five-star reviews (the reported case), photo sample noise ignored.
+   long refTicks=new DateTime(2026,12,11,12,0,0,DateTimeKind.Utc).Ticks,nowTicks=new DateTime(2026,12,12,19,0,0,DateTimeKind.Utc).Ticks;
+   long t1=(long)(new DateTime(2026,12,12,13,0,0,DateTimeKind.Utc)-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds,t0=t1-3*86400;
+   Shot refShot=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="40",PhotoMode="PUBLIC_SAMPLE",PhotoCount="10",PhotoSample="a|b",ReadUtcTicks=refTicks};
+   Shot nowShot=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="42",PhotoMode="PUBLIC_SAMPLE",PhotoCount="10",PhotoSample="a|c",ReadUtcTicks=nowTicks};
+   string newestJson="{\"status\":\"OK\",\"result\":{\"place_id\":\"ChIJtest\",\"user_ratings_total\":42,\"reviews\":[{\"rating\":5,\"time\":"+t1+"},{\"rating\":5,\"time\":"+(t1-60)+"},{\"rating\":4,\"time\":"+t0+"}]}}";
+   Yes(MapsApi.EvaluateNewestReviews(refShot,nowShot,Util.Json.Deserialize<Dictionary<string,object>>(newestJson)));Eq(nowShot.PublicReviewResult,"newest");Yes(Util.FiveStarOnly(refShot,nowShot));
+   Shot lowShot=Util.Json.Deserialize<Shot>(Util.Json.Serialize(nowShot));lowShot.PublicReviewResult="";
+   Yes(MapsApi.EvaluateNewestReviews(refShot,lowShot,Util.Json.Deserialize<Dictionary<string,object>>(newestJson.Replace("{\"rating\":5,\"time\":"+(t1-60),"{\"rating\":1,\"time\":"+(t1-60)))));Eq(lowShot.PublicReviewResult,"other");Yes(!Util.FiveStarOnly(refShot,lowShot));
+   Shot lagShot=Util.Json.Deserialize<Shot>(Util.Json.Serialize(nowShot));lagShot.PublicReviewResult="";
+   Yes(!MapsApi.EvaluateNewestReviews(refShot,lagShot,Util.Json.Deserialize<Dictionary<string,object>>("{\"status\":\"OK\",\"result\":{\"place_id\":\"ChIJtest\",\"reviews\":[{\"rating\":5,\"time\":"+t1+"}]}}")));Yes(!Util.FiveStarOnly(refShot,lagShot));
+   Yes(!MapsApi.EvaluateNewestReviews(refShot,lagShot,Util.Json.Deserialize<Dictionary<string,object>>("{\"status\":\"REQUEST_DENIED\",\"error_message\":\"x\"}")));
+   // Business Profile photos: additions allowed, removals block.
+   Yes(Util.PhotosCompatible(new Shot(){PhotoMode="GBP",PhotoSample="a|b"},new Shot(){PhotoMode="GBP",PhotoSample="a|b|c"}));
+   Yes(!Util.PhotosCompatible(new Shot(){PhotoMode="GBP",PhotoSample="a|b"},new Shot(){PhotoMode="GBP",PhotoSample="a|c"}));
+   // Retroactive: a pending red alert with sample/photo/failure lines can become green; other changes cannot.
+   Pin retro=new Pin(){Alert=true,Signature="x",AlertText="2026-12-12 10:00:00 — Avaliações: 40 → 42\r\nFotos: 1 imagem(ns) recém-observada(s) na amostra pública; pode ser reordenação\r\nNota individual não confirmada na amostra pública.\r\n2026-12-12 09:00:00 — FALHA DE CONSULTA (não significa fechamento): x"};
+   Yes(Util.PendingReviewOnly(retro));retro.AlertText+="\r\nTelefone: 1 → 2";Yes(!Util.PendingReviewOnly(retro));
    string oldRoot=Util.Root,oldFile=Util.FileName;
    string temp=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"IshidaMonitorTest-"+Guid.NewGuid().ToString("N"));
    try{

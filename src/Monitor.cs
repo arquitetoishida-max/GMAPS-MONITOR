@@ -24,16 +24,16 @@ using System.Reflection;
 [assembly: AssemblyDescription("Monitor independente de locais no Google Maps")]
 [assembly: AssemblyCompany("Ishida")]
 [assembly: AssemblyProduct("Ishida Maps Monitor")]
-[assembly: AssemblyVersion("2.2.5.0")]
-[assembly: AssemblyFileVersion("2.2.5.0")]
-[assembly: AssemblyInformationalVersion("2.2.5")]
+[assembly: AssemblyVersion("2.3.0.0")]
+[assembly: AssemblyFileVersion("2.3.0.0")]
+[assembly: AssemblyInformationalVersion("2.3.0")]
 
 namespace IshidaMonitor {
 public class PageReview { public int Stars; public long PublishedUtc,UpdatedUtc; public string TextHash=""; }
 public class Shot {
  public int[] PublicStarCounts=null; public Dictionary<string,PageReview> PublicPageReviews=null; public string PublicMapUrl="",PublicPageNote="";
  public Dictionary<string,int> ReviewStars=null; public string ReviewError="";
- public long ReadUtcTicks=0; public string PublicReviewReference="",PublicReviewResult="",PublicReviewNote=""; public long PublicReviewCheckedUtc=0;
+ public long ReadUtcTicks=0; public string PublicReviewReference="",PublicReviewResult="",PublicReviewNote=""; public long PublicReviewCheckedUtc=0; public string PublicReviewEngine="";
  public string Name="",Status="",Address="",Phone="",Rating="",Reviews="",PhotoCount="",PhotoSample="",Url="",Identity="",Time="",PhotoMode="",PhotoError="";
 }
 public class Pin {
@@ -110,9 +110,16 @@ public static class Util {
  public static int PublicReviewEdits(Shot a,Shot b){if(a==null||b==null||a.PublicPageReviews==null||b.PublicPageReviews==null)return 0;int n=0;foreach(var item in b.PublicPageReviews){PageReview old;var cur=item.Value;if(a.PublicPageReviews.TryGetValue(item.Key,out old)&&old!=null&&cur!=null&&(old.Stars!=cur.Stars||(old.TextHash!=""&&cur.TextHash!=""&&old.TextHash!=cur.TextHash&&cur.UpdatedUtc>old.UpdatedUtc)))n++;}return n;}
  public static bool ReviewOnlyChange(Shot a,Shot b){
   if(ReviewIncrease(a,b)==0||b.ReviewError!=""||b.PhotoError!=""||PublicReviewEdits(a,b)>0)return false;
-  if(a.Status!="OPERATIONAL"||a.Status!=b.Status||a.Name!=b.Name||a.Address!=b.Address||a.Phone!=b.Phone||a.Identity!=b.Identity||a.PhotoMode!=b.PhotoMode||a.PhotoCount!=b.PhotoCount||a.PhotoSample!=b.PhotoSample)return false;
+  if(a.Status!="OPERATIONAL"||a.Status!=b.Status||a.Name!=b.Name||a.Address!=b.Address||a.Phone!=b.Phone||a.Identity!=b.Identity||a.PhotoMode!=b.PhotoMode||!PhotosCompatible(a,b))return false;
   double x,y;if(Double.TryParse(a.Rating,NumberStyles.Float,CultureInfo.InvariantCulture,out x)&&Double.TryParse(b.Rating,NumberStyles.Float,CultureInfo.InvariantCulture,out y)&&y<x)return false;
   return true;
+ }
+ // Public sample (max. 10, ordered by relevance) changes whenever a new review brings photos or Google reorders it:
+ // it is not evidence against a five-star review. Business Profile photos may only be added, never removed.
+ public static bool PhotosCompatible(Shot a,Shot b){
+  if(a.PhotoMode!="GBP")return true;
+  if(a.PhotoSample==b.PhotoSample)return true;
+  var now=new HashSet<string>(b.PhotoSample.Split('|'));foreach(string x in a.PhotoSample.Split('|'))if(x!=""&&!now.Contains(x))return false;return true;
  }
  public static bool FiveStarOnly(Shot a,Shot b){
   if(!ReviewOnlyChange(a,b))return false;
@@ -122,16 +129,19 @@ public static class Util {
    int added=0;foreach(var cur in b.ReviewStars)if(!a.ReviewStars.ContainsKey(cur.Key)){if(cur.Value!=5)return false;added++;}
    return added==after-before;
   }
-  return b.PublicReviewReference==ReviewReference(a)&&(b.PublicReviewResult=="five"||b.PublicReviewResult=="histogram"||b.PublicReviewResult=="manual");
+  return b.PublicReviewReference==ReviewReference(a)&&(b.PublicReviewResult=="five"||b.PublicReviewResult=="newest"||b.PublicReviewResult=="histogram"||b.PublicReviewResult=="manual");
  }
  public static bool PendingReviewOnly(Pin p){
   if(p==null||!p.Alert||p.GreenAlert||p.AlertText==""||p.Signature=="")return false;
-  // Old red alert can become green only if its entire pending history contains review count/mean changes and no other warning.
+  // The reference is never replaced while the alert is pending, so the current comparison (reference -> now) covers the whole history.
+  // Only review counts/means, photo-sample noise, transient read failures and earlier unconfirmed/sample notes may be reclassified.
   bool count=false;
   foreach(string line in p.AlertText.Split(new string[]{"\r\n","\n"},StringSplitOptions.RemoveEmptyEntries)){
    string clean=Regex.Replace(line,@"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2} — ","");
    if(clean.StartsWith("Avaliações: ")){count=true;continue;}
-   if(clean.StartsWith("Nota: ")||clean.StartsWith("Nota individual não confirmada na amostra pública."))continue;
+   if(clean.StartsWith("Nota: ")||clean.StartsWith("Nota individual não confirmada")||clean.StartsWith("A amostra pública contém avaliação abaixo")||
+      clean.StartsWith("Fotos")||clean.StartsWith("FALHA DE CONSULTA")||clean.StartsWith("FALHA NA CONSULTA DE AVALIAÇÕES")||
+      clean.StartsWith("Nova avaliação de 5 estrelas")||clean.StartsWith("Saldo positivo"))continue;
    return false;
   }
   return count;
@@ -463,7 +473,7 @@ public class MainForm : Form{
   bool confirmed=Util.FiveStarOnly(p.Baseline,s);string signature=delta;if(confirmed)signature+="|FIVE";else if(s!=null&&s.PublicReviewResult=="other"&&Util.ReviewIncrease(p.Baseline,s)>0)signature+="|OTHER";if(s!=null&&delta.Contains("Fotos:"))signature+="|"+s.PhotoSample;
   if(delta!=""&&signature!=p.Signature){
    bool positive=confirmed&&(!p.Alert||p.GreenAlert||Util.PendingReviewOnly(p));
-   if(positive)delta=(s.PublicReviewResult=="manual"?"Nova avaliação de 5 estrelas — confirmada pelo usuário ★★★★★":s.PublicReviewResult=="five"?"Nova avaliação de 5 estrelas encontrada na amostra pública ★★★★★":s.PublicReviewResult=="histogram"?"Saldo positivo: "+Util.ReviewIncrease(p.Baseline,s)+" nova(s) avaliação(ões) de 5 estrelas na distribuição pública ★★★★★":"Nova avaliação de 5 estrelas confirmada ★★★★★")+"\r\n"+delta;
+   if(positive)delta=(s.PublicReviewResult=="manual"?"Nova avaliação de 5 estrelas — confirmada pelo usuário ★★★★★":s.PublicReviewResult=="five"?"Nova avaliação de 5 estrelas encontrada na amostra pública ★★★★★":s.PublicReviewResult=="newest"?"Nova(s) avaliação(ões) de 5 estrelas confirmada(s) nas mais recentes do Google ★★★★★":s.PublicReviewResult=="histogram"?"Saldo positivo: "+Util.ReviewIncrease(p.Baseline,s)+" nova(s) avaliação(ões) de 5 estrelas na distribuição pública ★★★★★":"Nova avaliação de 5 estrelas confirmada ★★★★★")+"\r\n"+delta;
    else if(s!=null&&Util.ReviewIncrease(p.Baseline,s)>0&&s.ReviewStars==null&&s.PublicReviewResult!="other")delta+="\r\nNota individual não confirmada na amostra pública.";
    else if(s!=null&&s.PublicReviewResult=="other")delta+="\r\nA amostra pública contém avaliação abaixo de 5 estrelas.";
    Util.Log("Alerta: "+p.Label+" | "+delta);p.Alert=true;p.GreenAlert=positive;p.AlertText=p.LastTry+" — "+delta+(p.AlertText==""?"":"\r\n"+p.AlertText);p.Signature=signature;

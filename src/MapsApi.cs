@@ -18,6 +18,7 @@ public class Candidate{
 public class MapsApi{
  readonly string key,clientId,secret,refresh;readonly CancellationToken cancel; string access="";DateTime expiry=DateTime.MinValue;
  const string Base="https://places.googleapis.com/v1/";
+ public const string ReviewEngine="2.3";
  public MapsApi(string k,string c,string s,string r,CancellationToken cancellation=default(CancellationToken)){key=k;clientId=c;secret=s;refresh=r;cancel=cancellation;}
  static Dictionary<string,object> Dict(object o){return o as Dictionary<string,object>??new Dictionary<string,object>();}
  static Dictionary<string,object> Obj(Dictionary<string,object>d,string k){object o;return d.TryGetValue(k,out o)?Dict(o):new Dictionary<string,object>();}
@@ -107,7 +108,7 @@ public class MapsApi{
  // Follow only the public preload URL advertised in the Maps HTML. No browser profile or authentication.
  string ReadPage(Uri uri,CookieContainer cookies,string referer){
   cancel.ThrowIfCancellationRequested();
-  HttpWebRequest req=(HttpWebRequest)WebRequest.Create(uri);req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;req.CookieContainer=cookies;req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;req.UserAgent="IshidaMapsMonitor/"+Util.Version;req.Headers["Accept-Language"]="pt-BR,pt;q=0.9";
+  HttpWebRequest req=(HttpWebRequest)WebRequest.Create(uri);req.AllowAutoRedirect=false;req.Timeout=15000;req.ReadWriteTimeout=15000;req.CookieContainer=cookies;req.AutomaticDecompression=DecompressionMethods.GZip|DecompressionMethods.Deflate;req.UserAgent="IshidaMapsMonitor/"+Util.Version;req.Headers["Accept-Language"]="pt-BR,pt;q=0.9";req.Accept="text/html,application/json;q=0.9,*/*;q=0.8";
   if(referer!="")req.Referer=referer;
   using(cancel.Register(delegate{req.Abort();}))using(HttpWebResponse response=(HttpWebResponse)req.GetResponse()){
    if(response.StatusCode!=HttpStatusCode.OK)throw new Exception("HTTP "+(int)response.StatusCode);
@@ -186,28 +187,64 @@ public class MapsApi{
  }
  public void CheckPublicReviews(Shot baseline,Shot current,Shot previous,bool force){
   int increase=Util.ReviewIncrease(baseline,current);if(increase==0)return;
+  current.PublicReviewEngine=ReviewEngine;
   if(EvaluatePublicPage(baseline,current))return;
   string reference=Util.ReviewReference(baseline);
   current.PublicReviewReference=reference;
-  if(previous!=null&&previous.PublicReviewReference==reference&&previous.Reviews==current.Reviews&&
-     (previous.PublicReviewResult=="manual"||previous.PublicReviewResult=="five"||(previous.PublicReviewResult=="histogram"&&previous.Rating==current.Rating)||previous.PublicReviewResult=="other"||(!force&&previous.PublicReviewCheckedUtc>0&&previous.PublicReviewCheckedUtc<=DateTime.UtcNow.Ticks&&DateTime.UtcNow.Ticks-previous.PublicReviewCheckedUtc<TimeSpan.FromHours(6).Ticks))){
+  // Results from older engines are never reused: a pending alert is re-evaluated against the unchanged reference.
+  if(previous!=null&&previous.PublicReviewEngine==ReviewEngine&&previous.PublicReviewReference==reference&&previous.Reviews==current.Reviews&&
+     (previous.PublicReviewResult=="manual"||previous.PublicReviewResult=="five"||previous.PublicReviewResult=="newest"||(previous.PublicReviewResult=="histogram"&&previous.Rating==current.Rating)||previous.PublicReviewResult=="other"||(!force&&previous.PublicReviewCheckedUtc>0&&previous.PublicReviewCheckedUtc<=DateTime.UtcNow.Ticks&&DateTime.UtcNow.Ticks-previous.PublicReviewCheckedUtc<TimeSpan.FromHours(1).Ticks))){
    current.PublicReviewResult=previous.PublicReviewResult;current.PublicReviewNote=previous.PublicReviewNote;current.PublicReviewCheckedUtc=previous.PublicReviewCheckedUtc;return;
   }
   current.PublicReviewCheckedUtc=DateTime.UtcNow.Ticks;
   current.PublicReviewResult="unknown";current.PublicReviewNote="Nota individual não confirmada na amostra pública.";
-  if(increase>5){current.PublicReviewNote="Mais de 5 novas avaliações: amostra pública insuficiente.";return;}
+  // 1) Official Place Details with reviews sorted by newest: the new reviews are the first ones returned.
+  string newestNote="";
+  try{
+   var n=Request("https://maps.googleapis.com/maps/api/place/details/json?place_id="+U(current.Identity)+"&fields=place_id,user_ratings_total,reviews&reviews_sort=newest&reviews_no_translations=true&language=pt-BR&key="+U(key),"GET",null,"","",false);
+   if(EvaluateNewestReviews(baseline,current,n))return;
+   newestNote=current.PublicReviewNote;
+  }catch(Exception e){newestNote="Avaliações mais recentes indisponíveis: "+e.Message;}
+  // 2) Places API (New) relevance sample (max. 5).
+  current.PublicReviewResult="unknown";
+  if(increase>5){current.PublicReviewNote="Mais de 5 novas avaliações: amostra pública insuficiente. "+newestNote;return;}
   try{
    var d=Request(Base+"places/"+U(current.Identity)+"?languageCode=pt-BR","GET",null,"id,userRatingCount,reviews.name,reviews.rating,reviews.publishTime","",false);
    EvaluatePublicReviews(baseline,current,d);
   }catch(Exception e){current.PublicReviewNote="Amostra pública de avaliações indisponível: "+e.Message;}
+  if(current.PublicReviewResult=="unknown"&&newestNote!="")current.PublicReviewNote+=" "+newestNote;
+ }
+ static DateTime Cutoff(Shot baseline){
+  if(baseline.ReadUtcTicks>0&&baseline.ReadUtcTicks<=DateTime.MaxValue.Ticks)return new DateTime(baseline.ReadUtcTicks,DateTimeKind.Utc);
+  DateTime local;if(DateTime.TryParseExact(baseline.Time,"yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.AssumeLocal,out local))return local.ToUniversalTime();
+  return DateTime.MinValue;
+ }
+ // Legacy Place Details response (status, result.reviews[].rating/time) with reviews_sort=newest.
+ public static bool EvaluateNewestReviews(Shot baseline,Shot current,Dictionary<string,object> data){
+  int increase=Util.ReviewIncrease(baseline,current);current.PublicReviewReference=Util.ReviewReference(baseline);current.PublicReviewEngine=ReviewEngine;
+  string status=Get(data,"status");
+  if(status!="OK"){string em=Get(data,"error_message");current.PublicReviewNote="Avaliações mais recentes indisponíveis ("+status+(em==""?"":": "+em)+"). Ative \"Places API\" (Place Details) no projeto e libere-a na restrição da chave.";return false;}
+  var result=Obj(data,"result");if(increase<1||current.Identity==""||Get(result,"place_id")!=current.Identity){current.PublicReviewNote="Avaliações mais recentes: identidade divergente.";return false;}
+  DateTime cutoff=Cutoff(baseline);if(cutoff==DateTime.MinValue){current.PublicReviewNote="Referência sem data de leitura.";return false;}
+  DateTime read=current.ReadUtcTicks>0?new DateTime(current.ReadUtcTicks,DateTimeKind.Utc):DateTime.UtcNow;
+  var list=Items(result,"reviews");int recent=0,five=0;
+  foreach(object o in list){
+   var r=Dict(o);long t;int stars;
+   if(!Int64.TryParse(Get(r,"time"),NumberStyles.Integer,CultureInfo.InvariantCulture,out t)||t<=0||!Int32.TryParse(Get(r,"rating"),NumberStyles.Integer,CultureInfo.InvariantCulture,out stars)||stars<1||stars>5){current.PublicReviewNote="Avaliações mais recentes: dados incompletos.";return false;}
+   DateTime when=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(t);
+   if(when<=cutoff||when>read.AddMinutes(10))continue;recent++;if(stars==5)five++;
+  }
+  if(recent>five){current.PublicReviewResult="other";current.PublicReviewNote="Avaliações mais recentes: "+(recent-five)+" nova(s) abaixo de 5 estrelas.";return true;}
+  if(recent==increase&&five==increase){current.PublicReviewResult="newest";current.PublicReviewNote="Avaliações mais recentes (Google): "+five+" nova(s) de 5 estrelas desde a referência; coincide com o aumento do total.";return true;}
+  if(recent==list.Count&&list.Count>=5)current.PublicReviewNote="Avaliações mais recentes: todas as "+recent+" retornadas são 5 estrelas, mas o aumento ("+increase+") excede o que o Google devolve.";
+  else current.PublicReviewNote="Avaliações mais recentes: encontradas "+recent+" de "+increase+" novas (o Google pode demorar a publicar; nova tentativa no próximo ciclo).";
+  return false;
  }
  public static void EvaluatePublicReviews(Shot baseline,Shot current,Dictionary<string,object> data){
   int increase=Util.ReviewIncrease(baseline,current);current.PublicReviewReference=Util.ReviewReference(baseline);
   current.PublicReviewResult="unknown";current.PublicReviewNote="Nota individual não confirmada na amostra pública.";
   if(increase<1||increase>5||current.Identity==""||Get(data,"id")!=current.Identity||Get(data,"userRatingCount")!=current.Reviews){current.PublicReviewNote+=" Identidade ou total divergente.";return;}
-  DateTime cutoff,read;
-  if(baseline.ReadUtcTicks>0&&baseline.ReadUtcTicks<=DateTime.MaxValue.Ticks)cutoff=new DateTime(baseline.ReadUtcTicks,DateTimeKind.Utc);
-  else {DateTime local;if(!DateTime.TryParseExact(baseline.Time,"yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.AssumeLocal,out local))return;cutoff=local.ToUniversalTime();}
+  DateTime cutoff=Cutoff(baseline),read;if(cutoff==DateTime.MinValue)return;
   if(current.ReadUtcTicks>0&&current.ReadUtcTicks<=DateTime.MaxValue.Ticks)read=new DateTime(current.ReadUtcTicks,DateTimeKind.Utc);else read=DateTime.UtcNow;
   var ids=new HashSet<string>(StringComparer.Ordinal);int recent=0,five=0;
   foreach(object o in Items(data,"reviews")){

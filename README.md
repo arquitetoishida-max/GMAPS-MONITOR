@@ -1,7 +1,7 @@
 # GMAPS-MONITOR
 Desktop app to surveil your googlemaps pin, if some mf change it trying to ruin your life.
 
-## Ishida Maps Monitor v2.2.5
+## Ishida Maps Monitor v2.3.0
 
 Aplicativo desktop **Windows 7 SP1, 10 e 11, x64** (requer .NET Framework 4.8, TLS 1.2 e certificados atualizados). Independente de navegadores, WebView, automação web ou PowerShell em execução. A comunicação é HTTPS direto com a Places API e os dados públicos carregados pela página do Google Maps.
 
@@ -49,3 +49,9 @@ No Windows x64 com .NET Framework 4.8, execute `powershell -File build.ps1`. Par
 
 ### v2.2.5
 - Correção do instalador: reserva temporariamente o executável anterior em nome de arquivo exclusivo antes da extração, impedindo conflito de nome ao atualizar. Em falha ou cancelamento, restaura o executável anterior se o destino estiver livre; caso contrário, preserva a cópia. Impede instâncias simultâneas do instalador. Não altera a lógica do monitor nem os dados locais.
+
+### v2.3.0
+- Nova fonte de confirmação: Place Details com `reviews_sort=newest` (avaliações mais recentes primeiro). Quando o total aumenta, as avaliações publicadas depois da referência são conferidas; todas de 5 estrelas e em número igual ao aumento → verde. Requer a **Places API** (Place Details) ativa no projeto e liberada na restrição da chave; se negada, o motivo aparece no detalhe e as demais fontes continuam.
+- Mudanças na amostra pública de fotos (reordenação ou fotos anexadas às novas avaliações) não impedem mais o verde. No Perfil Empresarial, fotos adicionadas são aceitas; removidas mantêm vermelho.
+- Reavaliação retroativa: alerta vermelho pendente (sem reconhecer e sem salvar referência) é recalculado na próxima consulta contra a referência original e passa a verde se as novas avaliações forem confirmadas como 5 estrelas. Linhas de falha transitória, amostra de fotos e "nota não confirmada" não bloqueiam; outras alterações (status, nome, endereço, telefone etc.) continuam vermelhas.
+- Resultados de verificações de versões anteriores não são reaproveitados; resultado incerto é refeito a cada 1 h (antes 6 h) ou pelo botão de verificação.
