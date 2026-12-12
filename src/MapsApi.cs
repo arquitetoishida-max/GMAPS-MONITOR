@@ -93,7 +93,7 @@ public class MapsApi{
   var d=Request(Base+"places/"+U(id)+"?languageCode=pt-BR","GET",null,"id,displayName,businessStatus,formattedAddress,nationalPhoneNumber,rating,userRatingCount,photos,googleMapsUri","",false);
   string returned=Get(d,"id"),status=Get(d,"businessStatus");if(returned!=id)throw new Exception("A API retornou uma identidade diferente.");
   if(status!="OPERATIONAL"&&status!="CLOSED_PERMANENTLY"&&status!="CLOSED_TEMPORARILY")throw new Exception("Status comercial não informado pela API.");
-  Shot s=new Shot(){Identity=id,Name=Get(Obj(d,"displayName"),"text"),Status=status,Address=Get(d,"formattedAddress"),Phone=Get(d,"nationalPhoneNumber"),Rating=Get(d,"rating"),Reviews=Get(d,"userRatingCount"),Url=Get(d,"googleMapsUri"),Time=Util.Now()};
+  Shot s=new Shot(){Identity=id,Name=Get(Obj(d,"displayName"),"text"),Status=status,Address=Get(d,"formattedAddress"),Phone=Get(d,"nationalPhoneNumber"),Rating=Get(d,"rating"),Reviews=Get(d,"userRatingCount"),Url=Get(d,"googleMapsUri"),Time=Util.Now(),ReadUtcTicks=DateTime.UtcNow.Ticks};
   if(s.Name=="")s.Name=id;
   // The public API only returns a sample. Never persist expiring photo resource names.
   var samples=Items(d,"photos");var fingerprints=new List<string>();
@@ -103,6 +103,40 @@ public class MapsApi{
   if(!String.IsNullOrEmpty(business))try{List<string> photos=BusinessPhotos(business);s.PhotoMode="GBP";s.PhotoCount=photos.Count.ToString(CultureInfo.InvariantCulture);s.PhotoSample=String.Join("|",photos.ToArray());}catch(Exception e){s.PhotoMode="GBP";s.PhotoCount="";s.PhotoSample="";s.PhotoError=e.Message;}
   if(!String.IsNullOrEmpty(business))try{s.ReviewStars=BusinessReviews(business);}catch(Exception e){s.ReviewError=e.Message;}
   return s;
+ }
+ public void CheckPublicReviews(Shot baseline,Shot current,Shot previous,bool force){
+  int increase=Util.ReviewIncrease(baseline,current);if(increase==0)return;
+  string reference=Util.ReviewReference(baseline);
+  current.PublicReviewReference=reference;
+  if(previous!=null&&previous.PublicReviewReference==reference&&previous.Reviews==current.Reviews&&
+     (previous.PublicReviewResult=="manual"||previous.PublicReviewResult=="five"||previous.PublicReviewResult=="other"||(!force&&previous.PublicReviewCheckedUtc>0&&previous.PublicReviewCheckedUtc<=DateTime.UtcNow.Ticks&&DateTime.UtcNow.Ticks-previous.PublicReviewCheckedUtc<TimeSpan.FromHours(6).Ticks))){
+   current.PublicReviewResult=previous.PublicReviewResult;current.PublicReviewNote=previous.PublicReviewNote;current.PublicReviewCheckedUtc=previous.PublicReviewCheckedUtc;return;
+  }
+  current.PublicReviewCheckedUtc=DateTime.UtcNow.Ticks;
+  current.PublicReviewResult="unknown";current.PublicReviewNote="Nota individual não confirmada na amostra pública.";
+  if(increase>5){current.PublicReviewNote="Mais de 5 novas avaliações: amostra pública insuficiente.";return;}
+  try{
+   var d=Request(Base+"places/"+U(current.Identity)+"?languageCode=pt-BR","GET",null,"id,userRatingCount,reviews.name,reviews.rating,reviews.publishTime","",false);
+   EvaluatePublicReviews(baseline,current,d);
+  }catch(Exception e){current.PublicReviewNote="Amostra pública de avaliações indisponível: "+e.Message;}
+ }
+ public static void EvaluatePublicReviews(Shot baseline,Shot current,Dictionary<string,object> data){
+  int increase=Util.ReviewIncrease(baseline,current);current.PublicReviewReference=Util.ReviewReference(baseline);
+  current.PublicReviewResult="unknown";current.PublicReviewNote="Nota individual não confirmada na amostra pública.";
+  if(increase<1||increase>5||current.Identity==""||Get(data,"id")!=current.Identity||Get(data,"userRatingCount")!=current.Reviews)return;
+  DateTime cutoff,read;
+  if(baseline.ReadUtcTicks>0&&baseline.ReadUtcTicks<=DateTime.MaxValue.Ticks)cutoff=new DateTime(baseline.ReadUtcTicks,DateTimeKind.Utc);
+  else {DateTime local;if(!DateTime.TryParseExact(baseline.Time,"yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.AssumeLocal,out local))return;cutoff=local.ToUniversalTime();}
+  if(current.ReadUtcTicks>0&&current.ReadUtcTicks<=DateTime.MaxValue.Ticks)read=new DateTime(current.ReadUtcTicks,DateTimeKind.Utc);else read=DateTime.UtcNow;
+  var ids=new HashSet<string>(StringComparer.Ordinal);int recent=0,five=0;
+  foreach(object o in Items(data,"reviews")){
+   var item=Dict(o);string name=Get(item,"name"),published=Get(item,"publishTime");DateTimeOffset time;double stars;
+   published=Regex.Replace(published,@"(\.\d{7})\d+","$1");
+   if(!name.StartsWith("places/"+current.Identity+"/reviews/",StringComparison.Ordinal)||!ids.Add(name)||!DateTimeOffset.TryParse(published,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out time)||!Double.TryParse(Get(item,"rating"),NumberStyles.Float,CultureInfo.InvariantCulture,out stars)||stars<1||stars>5||stars!=Math.Floor(stars))return;
+   if(time.UtcDateTime<=cutoff)continue;if(time.UtcDateTime>read){return;}recent++;if(stars==5)five++;
+  }
+  if(recent>five){current.PublicReviewResult="other";current.PublicReviewNote="A amostra pública contém avaliação abaixo de 5 estrelas.";return;}
+  if(recent==increase&&five==increase){current.PublicReviewResult="five";current.PublicReviewNote="Amostra pública: "+five+" avaliação(ões) de 5 estrelas publicada(s) após a referência; coincide com o aumento do total.";}
  }
  void VerifyBusinessIdentity(string resource,string id){
   if(!Regex.IsMatch(resource,@"^accounts/\d+/locations/\d+$"))throw new Exception("Recurso empresarial inválido.");

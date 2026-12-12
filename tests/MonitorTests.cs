@@ -41,10 +41,25 @@ namespace IshidaMonitor {
    long b2=p2.NextUtcTicks,b3=p3.NextUtcTicks;Util.SetPinInterval(p1,15,now);cfg.Minutes=300;
    Yes(p1.Minutes==15&&p2.Minutes==120&&p3.Minutes==60&&p2.NextUtcTicks==b2&&p3.NextUtcTicks==b3);
    Settings saved=Util.Json.Deserialize<Settings>(Util.Json.Serialize(cfg));Yes(saved.Pins[0].Minutes==15&&saved.Pins[1].Minutes==120&&saved.Pins[2].Minutes==60);Yes(saved.Pins[1].NextUtcTicks==b2&&saved.Pins[2].NextUtcTicks==b3);
-   Eq(Util.Version,"2.2.2");
+   Eq(Util.Version,"2.2.3");
    Shot first=new Shot(){Status="OPERATIONAL",Reviews="1",Rating="4",ReviewStars=new Dictionary<string,int>{{"a",4}}};
    Shot second=new Shot(){Status="OPERATIONAL",Reviews="2",Rating="4.5",ReviewStars=new Dictionary<string,int>{{"a",4},{"b",5}}};
    Yes(Util.FiveStarOnly(first,second));Yes(Util.Delta(first,second).Contains("5 estrela"));Yes(Util.Json.Deserialize<Shot>(Util.Json.Serialize(second)).ReviewStars["b"]==5);second.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(first,second));second.Status="OPERATIONAL";second.ReviewStars["b"]=4;Yes(!Util.FiveStarOnly(first,second));second.ReviewStars=null;Yes(!Util.FiveStarOnly(first,second));
+   // The reported case: the review count rises by one, and the rounded average remains unchanged.
+   long beforeUtc=new DateTime(2026,12,11,12,0,0,DateTimeKind.Utc).Ticks,afterUtc=new DateTime(2026,12,12,19,0,0,DateTimeKind.Utc).Ticks;
+   Shot oldReview=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="35",PhotoMode="PUBLIC_SAMPLE",ReadUtcTicks=beforeUtc};
+   Shot newReview=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="36",PhotoMode="PUBLIC_SAMPLE",ReadUtcTicks=afterUtc};
+   var publicData=Util.Json.Deserialize<Dictionary<string,object>>("{\"id\":\"ChIJtest\",\"userRatingCount\":36,\"reviews\":[{\"name\":\"places/ChIJtest/reviews/new\",\"publishTime\":\"2026-12-12T14:51:39.123456789Z\",\"rating\":5},{\"name\":\"places/ChIJtest/reviews/old\",\"publishTime\":\"2026-12-01T15:00:00Z\",\"rating\":1}]}");
+   MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);Eq(newReview.PublicReviewResult,"five");Yes(Util.FiveStarOnly(oldReview,newReview));
+   Pin pending=new Pin(){Baseline=oldReview,Current=newReview,Alert=true,Signature="Avaliações: 35 → 36",AlertText="2026-12-12 15:51:39 — Avaliações: 35 → 36"};
+   Yes(Util.PendingReviewOnly(pending));pending.AlertText+="\r\nSTATUS: OPERATIONAL → CLOSED_PERMANENTLY";Yes(!Util.PendingReviewOnly(pending));
+   newReview.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(oldReview,newReview));newReview.Status="OPERATIONAL";
+   newReview.Reviews="37";MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);Eq(newReview.PublicReviewResult,"unknown");Yes(!Util.FiveStarOnly(oldReview,newReview));
+   newReview.Reviews="36";publicData=Util.Json.Deserialize<Dictionary<string,object>>("{\"id\":\"ChIJtest\",\"userRatingCount\":36,\"reviews\":[{\"name\":\"places/ChIJtest/reviews/new\",\"publishTime\":\"2026-12-12T14:51:39Z\",\"rating\":4}]}");
+   MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);Eq(newReview.PublicReviewResult,"other");Yes(!Util.FiveStarOnly(oldReview,newReview));
+   oldReview.Reviews="95";newReview.Reviews="96";publicData=Util.Json.Deserialize<Dictionary<string,object>>("{\"id\":\"ChIJtest\",\"userRatingCount\":96,\"reviews\":[{\"name\":\"places/ChIJtest/reviews/new\",\"publishTime\":\"2026-12-12T14:51:39Z\",\"rating\":5}]}");
+   MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);Eq(newReview.PublicReviewResult,"five");Yes(Util.FiveStarOnly(oldReview,newReview));
+   Shot cached=Util.Json.Deserialize<Shot>(Util.Json.Serialize(newReview));Yes(Util.FiveStarOnly(oldReview,cached));oldReview.Reviews="96";Yes(!Util.FiveStarOnly(oldReview,cached));
    string oldRoot=Util.Root,oldFile=Util.FileName;
    string temp=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"IshidaMonitorTest-"+Guid.NewGuid().ToString("N"));
    try{
@@ -54,6 +69,16 @@ namespace IshidaMonitor {
       var flags=BindingFlags.NonPublic|BindingFlags.Instance;var type=typeof(MainForm);
       var lamp=(Form)type.GetField("lamp",flags).GetValue(form);
       var tray=(NotifyIcon)type.GetField("tray",flags).GetValue(form);
+      // A pending red count-only event can turn the actual lamp green on the next confirmed reading.
+      oldReview.Reviews="95";var loadedCfg=(Settings)type.GetField("cfg",flags).GetValue(form);
+      var upgrade=new Pin(){Label="Marcenaria",Baseline=oldReview,Current=cached,Alert=true,Signature="Avaliações: 95 → 96",AlertText="2026-12-12 15:51:39 — Avaliações: 95 → 96"};
+      loadedCfg.Pins.Add(upgrade);
+      type.GetMethod("Apply",flags).Invoke(form,new object[]{upgrade,cached,""});
+      Yes(upgrade.Alert&&upgrade.GreenAlert&&(bool)type.GetField("lampGreen",flags).GetValue(form));
+      var adverse=new Pin(){Label="Outro local",Alert=true,GreenAlert=false};loadedCfg.Pins.Add(adverse);
+      type.GetMethod("UpdateAlarm",flags).Invoke(form,null);Yes(!(bool)type.GetField("lampGreen",flags).GetValue(form));
+      loadedCfg.Pins.Remove(adverse);type.GetMethod("UpdateAlarm",flags).Invoke(form,null);
+      Yes((bool)type.GetField("lampGreen",flags).GetValue(form));
       type.GetMethod("Collapse",flags).Invoke(form,null);
       Yes(!form.Visible&&lamp.Visible&&tray.Visible);
       foreach(Form opened in Application.OpenForms)Yes(opened==form||opened==lamp);
