@@ -50,7 +50,7 @@ namespace IshidaMonitor {
    Shot oldReview=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="35",PhotoMode="PUBLIC_SAMPLE",ReadUtcTicks=beforeUtc};
    Shot newReview=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="36",PhotoMode="PUBLIC_SAMPLE",ReadUtcTicks=afterUtc};
    var publicData=Util.Json.Deserialize<Dictionary<string,object>>("{\"id\":\"ChIJtest\",\"userRatingCount\":36,\"reviews\":[{\"name\":\"places/ChIJtest/reviews/new\",\"publishTime\":\"2026-12-12T14:51:39.123456789Z\",\"rating\":5},{\"name\":\"places/ChIJtest/reviews/old\",\"publishTime\":\"2026-12-01T15:00:00Z\",\"rating\":1}]}");
-   MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);Eq(newReview.PublicReviewResult,"five");Yes(Util.FiveStarOnly(oldReview,newReview));
+   MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);if(newReview.PublicReviewResult!="five")throw new Exception(newReview.PublicReviewNote);Yes(Util.FiveStarOnly(oldReview,newReview));
    Pin pending=new Pin(){Baseline=oldReview,Current=newReview,Alert=true,Signature="Avaliações: 35 → 36",AlertText="2026-12-12 15:51:39 — Avaliações: 35 → 36"};
    Yes(Util.PendingReviewOnly(pending));pending.AlertText+="\r\nSTATUS: OPERATIONAL → CLOSED_PERMANENTLY";Yes(!Util.PendingReviewOnly(pending));
    newReview.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(oldReview,newReview));newReview.Status="OPERATIONAL";
@@ -58,7 +58,7 @@ namespace IshidaMonitor {
    newReview.Reviews="36";publicData=Util.Json.Deserialize<Dictionary<string,object>>("{\"id\":\"ChIJtest\",\"userRatingCount\":36,\"reviews\":[{\"name\":\"places/ChIJtest/reviews/new\",\"publishTime\":\"2026-12-12T14:51:39Z\",\"rating\":4}]}");
    MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);Eq(newReview.PublicReviewResult,"other");Yes(!Util.FiveStarOnly(oldReview,newReview));
    oldReview.Reviews="95";newReview.Reviews="96";publicData=Util.Json.Deserialize<Dictionary<string,object>>("{\"id\":\"ChIJtest\",\"userRatingCount\":96,\"reviews\":[{\"name\":\"places/ChIJtest/reviews/new\",\"publishTime\":\"2026-12-12T14:51:39Z\",\"rating\":5}]}");
-   MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);Eq(newReview.PublicReviewResult,"five");Yes(Util.FiveStarOnly(oldReview,newReview));
+   MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);if(newReview.PublicReviewResult!="five")throw new Exception(newReview.PublicReviewNote);Yes(Util.FiveStarOnly(oldReview,newReview));
    Shot cached=Util.Json.Deserialize<Shot>(Util.Json.Serialize(newReview));Yes(Util.FiveStarOnly(oldReview,cached));oldReview.Reviews="96";Yes(!Util.FiveStarOnly(oldReview,cached));
    string oldRoot=Util.Root,oldFile=Util.FileName;
    string temp=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"IshidaMonitorTest-"+Guid.NewGuid().ToString("N"));

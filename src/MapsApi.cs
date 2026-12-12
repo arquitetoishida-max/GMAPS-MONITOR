@@ -21,7 +21,7 @@ public class MapsApi{
  public MapsApi(string k,string c,string s,string r,CancellationToken cancellation=default(CancellationToken)){key=k;clientId=c;secret=s;refresh=r;cancel=cancellation;}
  static Dictionary<string,object> Dict(object o){return o as Dictionary<string,object>??new Dictionary<string,object>();}
  static Dictionary<string,object> Obj(Dictionary<string,object>d,string k){object o;return d.TryGetValue(k,out o)?Dict(o):new Dictionary<string,object>();}
- static IList<object> Items(Dictionary<string,object>d,string k){object o;if(d.TryGetValue(k,out o)){IList<object>a=o as IList<object>;if(a!=null)return a;}return new List<object>();}
+ static IList<object> Items(Dictionary<string,object>d,string k){object o;if(d.TryGetValue(k,out o)){IList<object>a=o as IList<object>;if(a!=null)return a;System.Collections.IList legacy=o as System.Collections.IList;if(legacy!=null)return legacy.Cast<object>().ToList();}return new List<object>();}
  static string U(string s){return Uri.EscapeDataString(s??"");}
  static string Get(Dictionary<string,object>d,string k){object o;return d.TryGetValue(k,out o)&&o!=null?Convert.ToString(o,CultureInfo.InvariantCulture):"";}
  static bool IdValid(string id){return !String.IsNullOrEmpty(id)&&Regex.IsMatch(id,@"^[A-Za-z0-9_-]{8,250}$")&&!id.StartsWith("0x");}
@@ -123,7 +123,7 @@ public class MapsApi{
  public static void EvaluatePublicReviews(Shot baseline,Shot current,Dictionary<string,object> data){
   int increase=Util.ReviewIncrease(baseline,current);current.PublicReviewReference=Util.ReviewReference(baseline);
   current.PublicReviewResult="unknown";current.PublicReviewNote="Nota individual não confirmada na amostra pública.";
-  if(increase<1||increase>5||current.Identity==""||Get(data,"id")!=current.Identity||Get(data,"userRatingCount")!=current.Reviews)return;
+  if(increase<1||increase>5||current.Identity==""||Get(data,"id")!=current.Identity||Get(data,"userRatingCount")!=current.Reviews){current.PublicReviewNote+=" Identidade ou total divergente.";return;}
   DateTime cutoff,read;
   if(baseline.ReadUtcTicks>0&&baseline.ReadUtcTicks<=DateTime.MaxValue.Ticks)cutoff=new DateTime(baseline.ReadUtcTicks,DateTimeKind.Utc);
   else {DateTime local;if(!DateTime.TryParseExact(baseline.Time,"yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.AssumeLocal,out local))return;cutoff=local.ToUniversalTime();}
@@ -132,11 +132,11 @@ public class MapsApi{
   foreach(object o in Items(data,"reviews")){
    var item=Dict(o);string name=Get(item,"name"),published=Get(item,"publishTime");DateTimeOffset time;double stars;
    published=Regex.Replace(published,@"(\.\d{7})\d+","$1");
-   if(!name.StartsWith("places/"+current.Identity+"/reviews/",StringComparison.Ordinal)||!ids.Add(name)||!DateTimeOffset.TryParse(published,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out time)||!Double.TryParse(Get(item,"rating"),NumberStyles.Float,CultureInfo.InvariantCulture,out stars)||stars<1||stars>5||stars!=Math.Floor(stars))return;
-   if(time.UtcDateTime<=cutoff)continue;if(time.UtcDateTime>read){return;}recent++;if(stars==5)five++;
+   if(!name.StartsWith("places/"+current.Identity+"/reviews/",StringComparison.Ordinal)||!ids.Add(name)||!DateTimeOffset.TryParse(published,CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal,out time)||!Double.TryParse(Get(item,"rating"),NumberStyles.Float,CultureInfo.InvariantCulture,out stars)||stars<1||stars>5||stars!=Math.Floor(stars)){current.PublicReviewNote+=" Dados da avaliação incompletos.";return;}
+   if(time.UtcDateTime<=cutoff)continue;if(time.UtcDateTime>read){current.PublicReviewNote+=" Data posterior à leitura.";return;}recent++;if(stars==5)five++;
   }
   if(recent>five){current.PublicReviewResult="other";current.PublicReviewNote="A amostra pública contém avaliação abaixo de 5 estrelas.";return;}
-  if(recent==increase&&five==increase){current.PublicReviewResult="five";current.PublicReviewNote="Amostra pública: "+five+" avaliação(ões) de 5 estrelas publicada(s) após a referência; coincide com o aumento do total.";}
+  if(recent==increase&&five==increase){current.PublicReviewResult="five";current.PublicReviewNote="Amostra pública: "+five+" avaliação(ões) de 5 estrelas publicada(s) após a referência; coincide com o aumento do total.";}else current.PublicReviewNote+=" Encontradas "+recent+" de "+increase+" novas avaliações.";
  }
  void VerifyBusinessIdentity(string resource,string id){
   if(!Regex.IsMatch(resource,@"^accounts/\d+/locations/\d+$"))throw new Exception("Recurso empresarial inválido.");
