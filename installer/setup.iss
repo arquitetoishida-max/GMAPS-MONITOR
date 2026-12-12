@@ -55,7 +55,7 @@ begin
   begin
     { Move the previous binary out of the final filename before extraction.
       A unique sibling backup avoids MoveFile ERROR_ALREADY_EXISTS (183).
-      User data lives outside {app} and is not touched. }
+      User data lives outside the installation folder and is not touched. }
     if CheckForMutexes('Local\IshidaMapsMonitor_v1') then
       RaiseException('Encerre o Ishida Maps Monitor pela bandeja e tente novamente.');
     InstalledExe := ExpandConstant('{app}\IshidaMapsMonitor.exe');
