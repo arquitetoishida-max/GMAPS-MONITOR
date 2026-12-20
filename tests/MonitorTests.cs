@@ -6,7 +6,7 @@ using System.Drawing;
 namespace IshidaMonitor {
  public static class MonitorTests {
   static void Eq(string a,string b){if(a!=b)throw new Exception("Expected "+b+" but got "+a);}
-  static void Yes(bool t){if(!t)throw new Exception("Assertion failed.");}
+  static void Yes(bool t,[System.Runtime.CompilerServices.CallerLineNumber] int line=0){if(!t)throw new Exception("Assertion failed at line "+line+".");}
   [STAThread] public static int Main(){
    Eq(Links.PlaceIdFromLink("https://www.google.com/maps/search/?api=1&query=x&query_place_id=ChIJabcd1234"),"ChIJabcd1234");
    Eq(Links.PlaceIdFromLink("https://www.google.com/maps/place/Test/data=!1sChIJabcd1234!8m2"),"ChIJabcd1234");
@@ -27,11 +27,11 @@ namespace IshidaMonitor {
     var cp=(CreateParams)prop.GetValue(lamp,null);Yes((cp.ExStyle&0x08000000)!=0);Yes((cp.ExStyle&0x20)!=0);
     lamp.Set(55,44,false);Rectangle before=lamp.Bounds;lamp.Set(55,44,true);Yes(lamp.Bounds==before);Yes(lamp.Top==Screen.PrimaryScreen.Bounds.Top);
    }
-   Shot a=new Shot(){Status="OPERATIONAL",Reviews="10",PhotoMode="GBP",PhotoCount="1",PhotoSample="alpha"};
-   Shot b=new Shot(){Status="CLOSED_PERMANENTLY",Reviews="11",PhotoMode="GBP",PhotoCount="2",PhotoSample="alpha|beta"};
-   string d=Util.Delta(a,b);Yes(d.Contains("CLOSED_PERMANENTLY"));Yes(d.Contains("Avaliações"));Yes(d.Contains("Fotos"));
+   Shot a=new Shot(){Status="OPERATIONAL",Reviews="10",Rating="4.8"};
+   Shot b=new Shot(){Status="CLOSED_PERMANENTLY",Reviews="11",Rating="4.8"};
+   string d=Util.Delta(a,b);Yes(d.Contains("CLOSED_PERMANENTLY"));Yes(d.Contains("Avaliações"));
    Eq(Util.Delta(a,a),"");Eq(Util.Delta(a,null),"");
-   Shot c=new Shot(){Status="OPERATIONAL",Reviews="10",PhotoMode="PUBLIC_SAMPLE",PhotoCount="10",PhotoSample="beta"};
+   Shot c=new Shot(){Status="OPERATIONAL",Reviews="10",Rating="4,8"};
    Eq(Util.Delta(a,c),"");
    Eq(Util.Status(b),"FECHADO PERMANENTE");
    Pin p1=new Pin(){Minutes=30},p2=new Pin(){Minutes=120};DateTime now=new DateTime(2026,1,1,0,0,0,DateTimeKind.Utc);
