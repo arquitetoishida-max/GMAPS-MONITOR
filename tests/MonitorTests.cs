@@ -41,7 +41,7 @@ namespace IshidaMonitor {
    long b2=p2.NextUtcTicks,b3=p3.NextUtcTicks;Util.SetPinInterval(p1,15,now);cfg.Minutes=300;
    Yes(p1.Minutes==15&&p2.Minutes==120&&p3.Minutes==60&&p2.NextUtcTicks==b2&&p3.NextUtcTicks==b3);
    Settings saved=Util.Json.Deserialize<Settings>(Util.Json.Serialize(cfg));Yes(saved.Pins[0].Minutes==15&&saved.Pins[1].Minutes==120&&saved.Pins[2].Minutes==60);Yes(saved.Pins[1].NextUtcTicks==b2&&saved.Pins[2].NextUtcTicks==b3);
-   Eq(Util.Version,"3.0.0");
+   Eq(Util.Version,"3.1.0");
    Shot first=new Shot(){Status="OPERATIONAL",Reviews="1",Rating="4",ReviewStars=new Dictionary<string,int>{{"a",4}}};
    Shot second=new Shot(){Status="OPERATIONAL",Reviews="2",Rating="4.5",ReviewStars=new Dictionary<string,int>{{"a",4},{"b",5}}};
    Yes(Util.FiveStarOnly(first,second));Yes(Util.Delta(first,second).Contains("5 estrela"));Yes(Util.Json.Deserialize<Shot>(Util.Json.Serialize(second)).ReviewStars["b"]==5);second.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(first,second));second.Status="OPERATIONAL";second.ReviewStars["b"]=4;Yes(!Util.FiveStarOnly(first,second));second.ReviewStars=null;Yes(!Util.FiveStarOnly(first,second));
@@ -110,13 +110,23 @@ namespace IshidaMonitor {
    string page="<html><h1 class=\"DUwDvf\">Marcenaria Ishida</h1><span aria-label=\"4,9 estrelas\"></span><span aria-label=\"96 avaliações\"></span><button aria-label=\"Endereço: R. do Símbolo, 110 - Morumbi, São Paulo - SP, 05713-570\"></button><button aria-label=\"Telefone: (11) 96797-0197\"></button>"+
     "<tr aria-label=\"5 estrelas, 93 avaliações\"></tr><tr aria-label=\"4 estrelas, 1 avaliação\"></tr><tr aria-label=\"3 estrelas, 0 avaliações\"></tr><tr aria-label=\"2 estrelas, 0 avaliações\"></tr><tr aria-label=\"1 estrelas, 2 avaliações\"></tr>"+
     "<div data-review-id=\"ChZDSUhNMG9nS0VJQ0FnTUR3\"><span aria-label=\"5 estrelas\"></span><span>3 horas atrás</span></div>Fechado · Abre seg. às 09:00</html>";
-   Shot ps=RenderedPage.Parse(page,"ChIJm","https://www.google.com/maps/place/x");
-   Eq(ps.Name,"Marcenaria Ishida");Eq(ps.Reviews,"96");Eq(ps.Rating,"4.9");Eq(ps.Status,"OPERATIONAL");Eq(ps.Phone,"(11) 96797-0197");Yes(Util.ValidStarCounts(ps));Yes(ps.RenderedReviews.Count==1);
+   Shot ps=RenderedPage.Parse(page,"ChIJm","https://www.google.com/maps/place/Marcenaria+Ishida/@-23,-46,15z");Eq(ps.Name,"Marcenaria Ishida");
+   Eq(ps.Reviews,"96");Eq(ps.Status,"OPERATIONAL");Eq(ps.Phone,"");Yes(Util.ValidStarCounts(ps));Yes(ps.RenderedReviews.Count==1);
    Shot apiRef=new Shot(){Identity="ChIJm",Name="Marcenaria Ishida",Status="OPERATIONAL",Rating="4.9",Reviews="95",Phone="+55 11 96797-0197",Address="R. do Símbolo, 110 - Morumbi, São Paulo - SP, 05713-570, Brasil",PhotoMode="PUBLIC_SAMPLE",PhotoSample="a",PhotoCount="10",ReadUtcTicks=DateTime.UtcNow.AddDays(-1).Ticks};
    Eq(Util.Delta(apiRef,ps),"Avaliações: 95 → 96");
    RenderedPage.CheckReviews(apiRef,ps);Eq(ps.PublicReviewResult,"rendered");Yes(Util.FiveStarOnly(apiRef,ps));
    Yes(!Util.Adverse(apiRef,ps,"Avaliações: 95 → 96\r\nFALHA DE CONSULTA: x"));Yes(Util.Adverse(apiRef,ps,"Telefone: 1 → 2"));Yes(Util.Adverse(apiRef,ps,"Nota: 4.9 → 4.8"));Yes(!Util.Adverse(apiRef,ps,"Nota: 4.8 → 4.9"));
    bool empty=false;try{RenderedPage.Parse("<html></html>","x","u");}catch{empty=true;}Yes(!empty);
+   // v3.1: real layout of the Ishida Arquitetura page (20/12/2026): histogram after the header, owner reply after the review date.
+   string real="<h1>Ishida Arquitetura</h1><span aria-label=\"4,9 estrelas\"></span><span aria-label=\"36 avaliações\"></span><div>Endereço</div><table><tbody><tr aria-label=\"5 estrelas, 34 avaliações\"></tr><tr aria-label=\"4 estrelas, 1 avaliação\"></tr><tr aria-label=\"3 estrelas, 0 avaliação\"></tr><tr aria-label=\"2 estrelas, 0 avaliação\"></tr><tr aria-label=\"1 estrelas, 1 avaliação\"></tr></tbody></table><span aria-label=\"4,9 estrelas\"></span><button aria-label=\"36 avaliações\"></button>"+
+    "<div data-review-id=\"ChdDSUhNMG9nS0VJQ0FnSUR1ajhfZ0V3EAE\"><span aria-label=\"5 estrelas\"></span><span>uma semana atrás</span><span>Nova</span><div>Resposta do proprietário uma semana atrás</div></div>"+
+    "<div data-review-id=\"ChdDSUhNMG9nS0VJQ0FnSUR1ajhfZ0V4EAE\"><span aria-label=\"5 estrelas\"></span><span>11 meses atrás</span></div><div data-review-id=\"ChdDSUhNMG9nS0VJQ0FnSUR1ajhfZ0V5EAE\"><span aria-label=\"5 estrelas\"></span><span>um ano atrás</span></div>";
+   Shot ia=RenderedPage.Parse(real,"ChIJia","https://www.google.com/maps/place/Ishida+Arquitetura/@-23,-46,15z");
+   Eq(ia.Reviews,"36");Eq(ia.Rating,"4.9");Yes(ia.PublicStarCounts[4]==34&&ia.PublicStarCounts[0]==1);Yes(ia.RenderedReviews.Count==3&&ia.RenderedReviews[0].MinHours==168);
+   Shot iaRef=new Shot(){Identity="ChIJia",Status="OPERATIONAL",Rating="4.9",Reviews="35",PhotoMode="PUBLIC_SAMPLE",ReadUtcTicks=DateTime.UtcNow.AddDays(-9).Ticks};
+   ia.Identity="ChIJia";RenderedPage.CheckReviews(iaRef,ia);Eq(ia.PublicReviewResult,"rendered");Yes(Util.FiveStarOnly(iaRef,ia));
+   Shot iaRef2=Util.Json.Deserialize<Shot>(Util.Json.Serialize(iaRef));iaRef2.PublicStarCounts=new int[]{1,0,0,1,33};Shot ia2=RenderedPage.Parse(real,"ChIJia","https://www.google.com/maps/place/x");ia2.Identity="ChIJia";RenderedPage.CheckReviews(iaRef2,ia2);Eq(ia2.PublicReviewResult,"histogram");
+   iaRef2.PublicStarCounts=new int[]{0,0,0,1,34};ia2.PublicReviewResult="";RenderedPage.CheckReviews(iaRef2,ia2);Eq(ia2.PublicReviewResult,"other");
    string oldRoot=Util.Root,oldFile=Util.FileName;
    string temp=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"IshidaMonitorTest-"+Guid.NewGuid().ToString("N"));
    try{

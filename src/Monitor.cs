@@ -24,9 +24,9 @@ using System.Reflection;
 [assembly: AssemblyDescription("Monitor independente de locais no Google Maps")]
 [assembly: AssemblyCompany("Ishida")]
 [assembly: AssemblyProduct("Ishida Maps Monitor")]
-[assembly: AssemblyVersion("3.0.0.0")]
-[assembly: AssemblyFileVersion("3.0.0.0")]
-[assembly: AssemblyInformationalVersion("3.0.0")]
+[assembly: AssemblyVersion("3.1.0.0")]
+[assembly: AssemblyFileVersion("3.1.0.0")]
+[assembly: AssemblyInformationalVersion("3.1.0")]
 
 namespace IshidaMonitor {
 public class PageReview { public int Stars; public long PublishedUtc,UpdatedUtc; public string TextHash=""; }
@@ -457,7 +457,10 @@ foreach(Pin p in cfg.Pins){if(p.Minutes<=0)p.Minutes=cfg.Minutes;if(p.NextUtcTic
   if(exit||running||validating||cfg.Pins.Count==0)return;List<Pin> pins=cfg.Pins.FindAll(delegate(Pin p){return manual?(only==null||only==p):Util.Due(p,DateTime.UtcNow);});if(pins.Count==0)return;running=true;
   // v3: no Google API. Each pin is read from its public page rendered by the installed Chrome/Edge.
   Thread t=new Thread(delegate(){MapsApi api=new MapsApi("","","","",shutdown.Token);foreach(Pin p in pins){if(exit)return;Shot s=null;string error="";int revision=p.Revision;string resolved=p.PlaceId,link=p.Url;try{
-   string page=api.ResolveLink(link);s=RenderedPage.Snapshot(page,p.PlaceId,shutdown.Token);resolved=s.Identity;RenderedPage.CheckReviews(p.Baseline,s);
+   string page=api.ResolveLink(link);s=RenderedPage.Snapshot(page,p.PlaceId,shutdown.Token);resolved=s.Identity;
+   // Only the review sector is read: everything else is carried over from the reference so it can never raise an alarm.
+   Shot keep=p.Baseline??p.Current;if(keep!=null){s.Name=keep.Name;s.Address=keep.Address;s.Phone=keep.Phone;s.Status=keep.Status;s.Identity=keep.Identity;s.Url=keep.Url;}
+   RenderedPage.CheckReviews(p.Baseline,s);
   }catch(Exception ex){error="Leitura da página falhou: "+ex.Message;}
    Shot result=s;string err=error;string id=resolved;try{BeginInvoke((MethodInvoker)delegate{if(exit||!cfg.Pins.Contains(p)||p.Revision!=revision)return;if(p.PlaceId=="")p.PlaceId=id;Apply(p,result,err);});}catch{return;}
   }try{BeginInvoke((MethodInvoker)delegate{running=false;Tick();});}catch{}});

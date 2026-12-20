@@ -84,30 +84,37 @@ public static class RenderedPage {
   if(!String.IsNullOrEmpty(existing))return existing;string id=MapsApi.PlaceIdFromLink(resolved);if(id!="")return id;string cid=MapsApi.Cid(resolved);if(cid!="")return "cid:"+cid;
   Uri u;return Uri.TryCreate(resolved,UriKind.Absolute,out u)?"url:"+Util.Hash(u.AbsolutePath):"";
  }
- // Whole public snapshot from the rendered page: no Google API involved.
+ static readonly Regex HistLabel=new Regex(@"aria-label=""\s*[1-5]\s+estrelas?,\s*[\d\.\s\u00a0]+\s+(?:avaliaç(?:ão|ões)|comentários?)\s*""",RegexOptions.IgnoreCase);
+ // Only the review sector: from the star histogram ("Resumo de avaliações") to the end of the review cards.
+ public static string ReviewSector(string html){
+  Match m=HistLabel.Match(html??"");if(!m.Success)return "";
+  int start=html.LastIndexOf("<table",m.Index,StringComparison.OrdinalIgnoreCase);if(start<0||m.Index-start>4000)start=m.Index;
+  return html.Substring(start);
+ }
+ public static string NameFromUrl(string url){
+  Match m=Regex.Match(url??"",@"/maps/place/([^/@?]+)");if(!m.Success)return "";
+  try{return Uri.UnescapeDataString(m.Groups[1].Value.Replace("+"," ")).Trim();}catch{return "";}
+ }
+ // Reads only the review sector: star distribution, average, total and visible review cards (stars + relative date).
  public static Shot Parse(string html,string identity,string url){
-  Shot s=new Shot(){Identity=identity,Url=url,Time=Util.Now(),ReadUtcTicks=DateTime.UtcNow.Ticks,PhotoMode="RENDER"};
-  foreach(Match m in Regex.Matches(html,@"<h1\b[^>]*>(.*?)</h1>",RegexOptions.Singleline)){string t=Text(m.Groups[1].Value);if(t!=""){s.Name=t;break;}}
-  int[] h=Histogram(html);
-  Match total=Regex.Match(html,@"aria-label=""\s*([\d\.\s\u00a0]+)\s+(?:avaliaç(?:ões|ão)|comentários?)\s*""",RegexOptions.IgnoreCase);
-  int n=total.Success?Num(total.Groups[1].Value):-1;
-  if(h!=null){if(n<0||n==h.Sum())n=h.Sum();else h=null;}
-  if(n>=0)s.Reviews=n.ToString(CultureInfo.InvariantCulture);
-  if(h!=null)s.PublicStarCounts=h;
-  Match r=Regex.Match(html,@"aria-label=""\s*(\d)[,\.](\d)\s+estrelas?\s*""");if(r.Success)s.Rating=r.Groups[1].Value+"."+r.Groups[2].Value;
-  s.Address=Attr(html,"Endereço:");s.Phone=Attr(html,"Telefone:");
-  string plain=Text(html);
-  s.Status=Regex.IsMatch(plain,@"Fechado permanentemente|Permanentemente fechado",RegexOptions.IgnoreCase)?"CLOSED_PERMANENTLY":Regex.IsMatch(plain,@"Fechado temporariamente|Temporariamente fechado",RegexOptions.IgnoreCase)?"CLOSED_TEMPORARILY":"OPERATIONAL";
-  s.RenderedReviews=Reviews(html);
-  s.RenderedNote="Página renderizada: "+(h==null?"distribuição não encontrada":"distribuição "+String.Join(" | ",h.Select((x,i)=>(i+1)+"★ "+x).ToArray()))+"; "+s.RenderedReviews.Count+" avaliações visíveis.";
+  Shot s=new Shot(){Identity=identity,Url=url,Time=Util.Now(),ReadUtcTicks=DateTime.UtcNow.Ticks,PhotoMode="RENDER",Status="OPERATIONAL",Name=NameFromUrl(url)};
+  string sector=ReviewSector(html);
+  int[] h=Histogram(sector);
+  if(h!=null){
+   s.PublicStarCounts=h;s.Reviews=h.Sum().ToString(CultureInfo.InvariantCulture);
+   Match r=Regex.Match(sector,@"aria-label=""\s*(\d)[,\.](\d)\s+estrelas?\s*""");if(r.Success)s.Rating=r.Groups[1].Value+"."+r.Groups[2].Value;
+  }
+  s.RenderedReviews=Reviews(sector);
+  s.RenderedNote="Setor de avaliações: "+(h==null?"distribuição não encontrada":String.Join(" | ",h.Select((x,i)=>(i+1)+"★ "+x).ToArray())+" (total "+s.Reviews+(s.Rating==""?"":", média "+s.Rating)+")")+"; "+s.RenderedReviews.Count+" avaliações visíveis: "+
+   String.Join("; ",s.RenderedReviews.Select(x=>x.Stars+"★ "+x.When).ToArray())+".";
   return s;
  }
  public static Shot Snapshot(string resolved,string identity,CancellationToken cancel){
   string html=Dump(resolved,cancel);
   Shot s=Parse(html,Identity(resolved,identity),resolved);
-  if(s.Name==""||s.Reviews==""){
+  if(s.PublicStarCounts==null){
    try{Directory.CreateDirectory(Util.Root);File.WriteAllText(Path.Combine(Util.Root,"render-falha.html"),html,new UTF8Encoding(false));}catch{}
-   throw new Exception("a página renderizada não trouxe "+(s.Name==""?"o nome":"o total de avaliações")+" do local (HTML salvo em render-falha.html).");
+   throw new Exception("o setor de avaliações não apareceu na página (HTML salvo em render-falha.html).");
   }
   return s;
  }
