@@ -15,6 +15,21 @@ public class RenderedReview { public string Id=""; public int Stars; public stri
 // Opens the public pin page in the Chrome (or Edge) already installed, headless and with a temporary profile,
 // and reads the rendered HTML: star distribution and the visible review cards (stars + relative date).
 public static class RenderedPage {
+ public const string Engine="3.2";
+ public static DateTime Cutoff(Shot baseline){
+  if(baseline.ReadUtcTicks>0&&baseline.ReadUtcTicks<=DateTime.MaxValue.Ticks)return new DateTime(baseline.ReadUtcTicks,DateTimeKind.Utc);
+  DateTime local;if(DateTime.TryParseExact(baseline.Time,"yyyy-MM-dd HH:mm:ss",CultureInfo.InvariantCulture,DateTimeStyles.AssumeLocal,out local))return local.ToUniversalTime();
+  return DateTime.MinValue;
+ }
+ // Exact comparison of the star distribution against the reference.
+ public static bool EvaluateHistogram(Shot baseline,Shot current){
+  int increase=Util.ReviewIncrease(baseline,current);if(increase<1||baseline.Identity!=current.Identity||!Util.ValidStarCounts(current)||!Util.ValidStarCounts(baseline))return false;
+  current.PublicReviewReference=Util.ReviewReference(baseline);
+  bool onlyFive=current.PublicStarCounts[4]-baseline.PublicStarCounts[4]==increase;
+  for(int i=0;i<4;i++)if(current.PublicStarCounts[i]!=baseline.PublicStarCounts[i])onlyFive=false;
+  if(!onlyFive){current.PublicReviewResult="other";current.PublicReviewNote="Distribuição por estrelas mudou além de +"+increase+" em 5★.";return true;}
+  current.PublicReviewResult="histogram";current.PublicReviewNote="Distribuição por estrelas: +"+increase+" em 5★; demais notas sem alteração.";return true;
+ }
  public static string FindBrowser(){
   var list=new List<string>();
   foreach(RegistryKey root in new RegistryKey[]{Registry.CurrentUser,Registry.LocalMachine})foreach(string exe in new string[]{"chrome.exe","msedge.exe"}){
@@ -81,7 +96,7 @@ public static class RenderedPage {
  static string Text(string html){return HttpUtility.HtmlDecode(Regex.Replace(html??"","<[^>]+>"," ")).Replace('\u00a0',' ').Trim();}
  static string Attr(string html,string prefix){Match m=Regex.Match(html,"aria-label=\""+Regex.Escape(prefix)+"\\s*([^\"]+)\"");return m.Success?Regex.Replace(HttpUtility.HtmlDecode(m.Groups[1].Value),@"\s+"," ").Trim():"";}
  public static string Identity(string resolved,string existing){
-  if(!String.IsNullOrEmpty(existing))return existing;string id=MapsApi.PlaceIdFromLink(resolved);if(id!="")return id;string cid=MapsApi.Cid(resolved);if(cid!="")return "cid:"+cid;
+  if(!String.IsNullOrEmpty(existing))return existing;string id=Links.PlaceIdFromLink(resolved);if(id!="")return id;string cid=Links.Cid(resolved);if(cid!="")return "cid:"+cid;
   Uri u;return Uri.TryCreate(resolved,UriKind.Absolute,out u)?"url:"+Util.Hash(u.AbsolutePath):"";
  }
  static readonly Regex HistLabel=new Regex(@"aria-label=""\s*[1-5]\s+estrelas?,\s*[\d\.\s\u00a0]+\s+(?:avaliaç(?:ão|ões)|comentários?)\s*""",RegexOptions.IgnoreCase);
@@ -121,15 +136,15 @@ public static class RenderedPage {
  // New reviews: exact star histogram when the reference has one, otherwise the visible review cards.
  public static void CheckReviews(Shot baseline,Shot current){
   if(baseline==null||current==null||Util.ReviewIncrease(baseline,current)==0)return;
-  current.PublicReviewEngine=MapsApi.ReviewEngine;current.PublicReviewCheckedUtc=DateTime.UtcNow.Ticks;
-  if(MapsApi.EvaluatePublicPage(baseline,current))return;
+  current.PublicReviewEngine=Engine;current.PublicReviewCheckedUtc=DateTime.UtcNow.Ticks;
+  if(EvaluateHistogram(baseline,current))return;
   if(Evaluate(baseline,current))return;
   current.PublicReviewResult="unknown";
  }
  // Visible cards: every card that may be newer than the reference must be five stars, and there must be at least as many as the increase.
  public static bool Evaluate(Shot baseline,Shot current){
   int increase=Util.ReviewIncrease(baseline,current);if(increase<1||current.RenderedReviews==null)return false;
-  DateTime cutoff=MapsApi.Cutoff(baseline);if(cutoff==DateTime.MinValue)return false;
+  DateTime cutoff=Cutoff(baseline);if(cutoff==DateTime.MinValue)return false;
   DateTime read=current.ReadUtcTicks>0?new DateTime(current.ReadUtcTicks,DateTimeKind.Utc):DateTime.UtcNow;double elapsed=(read-cutoff).TotalHours;
   int possible=0,five=0,surely=0;
   foreach(var r in current.RenderedReviews){if(r.MinHours>=elapsed)continue;possible++;if(r.Stars==5)five++;if(r.MaxHours<=elapsed)surely++;}

@@ -8,19 +8,18 @@ namespace IshidaMonitor {
   static void Eq(string a,string b){if(a!=b)throw new Exception("Expected "+b+" but got "+a);}
   static void Yes(bool t){if(!t)throw new Exception("Assertion failed.");}
   [STAThread] public static int Main(){
-   Eq(MapsApi.PlaceIdFromLink("https://www.google.com/maps/search/?api=1&query=x&query_place_id=ChIJabcd1234"),"ChIJabcd1234");
-   Eq(MapsApi.PlaceIdFromLink("https://www.google.com/maps/place/Test/data=!1sChIJabcd1234!8m2"),"ChIJabcd1234");
-   Eq(MapsApi.PlaceIdFromLink("https://www.google.com/maps/place/Test/data=!1s0x123:0x456"),"");
-   Eq(MapsApi.Cid("https://www.google.com/maps/place/Test/data=!1s0x123:0x456"),"1110");
-   Eq(MapsApi.Cid("https://maps.google.com/?cid=1110"),"1110");
-   Eq(MapsApi.SearchText("https://www.google.com/maps/place/Ishida+Arquitetura"),"Ishida Arquitetura");
+   Eq(Links.PlaceIdFromLink("https://www.google.com/maps/search/?api=1&query=x&query_place_id=ChIJabcd1234"),"ChIJabcd1234");
+   Eq(Links.PlaceIdFromLink("https://www.google.com/maps/place/Test/data=!1sChIJabcd1234!8m2"),"ChIJabcd1234");
+   Eq(Links.PlaceIdFromLink("https://www.google.com/maps/place/Test/data=!1s0x123:0x456"),"");
+   Eq(Links.Cid("https://www.google.com/maps/place/Test/data=!1s0x123:0x456"),"1110");
+   Eq(Links.Cid("https://maps.google.com/?cid=1110"),"1110");
    Yes(Util.ValidLink("https://maps.app.goo.gl/XYZ"));Yes(!Util.ValidLink("https://google.com.evil.org/maps/place/test"));
-   Yes(MapsApi.IsSpecificPlaceLink("https://www.google.com/maps/place/Ishida+Arquitetura"));
-   Yes(MapsApi.IsSpecificPlaceLink("https://maps.google.com/?cid=1110"));
-   Yes(MapsApi.IsSpecificPlaceLink("https://www.google.com/maps/search/?api=1&query=x&query_place_id=ChIJabcd1234"));
-   Yes(!MapsApi.IsSpecificPlaceLink("https://www.google.com/maps/@-23.5,-46.6,15z"));
-   Yes(!MapsApi.IsSpecificPlaceLink("https://www.google.com/maps/search/arquitetura"));
-   Yes(!MapsApi.IsSpecificPlaceLink("https://www.google.com/maps/dir/a/b"));
+   Yes(Links.IsSpecificPlaceLink("https://www.google.com/maps/place/Ishida+Arquitetura"));
+   Yes(Links.IsSpecificPlaceLink("https://maps.google.com/?cid=1110"));
+   Yes(Links.IsSpecificPlaceLink("https://www.google.com/maps/search/?api=1&query=x&query_place_id=ChIJabcd1234"));
+   Yes(!Links.IsSpecificPlaceLink("https://www.google.com/maps/@-23.5,-46.6,15z"));
+   Yes(!Links.IsSpecificPlaceLink("https://www.google.com/maps/search/arquitetura"));
+   Yes(!Links.IsSpecificPlaceLink("https://www.google.com/maps/dir/a/b"));
    Yes(!new Settings().AlwaysOnTop);
    Settings legacy=new Settings(){AlwaysOnTop=true,LampIdle="Above"};legacy.NormalizeUiRules();Yes(!legacy.AlwaysOnTop);Eq(legacy.LampIdle,"Behind");
    using(Lamp lamp=new Lamp()){
@@ -41,57 +40,7 @@ namespace IshidaMonitor {
    long b2=p2.NextUtcTicks,b3=p3.NextUtcTicks;Util.SetPinInterval(p1,15,now);cfg.Minutes=300;
    Yes(p1.Minutes==15&&p2.Minutes==120&&p3.Minutes==60&&p2.NextUtcTicks==b2&&p3.NextUtcTicks==b3);
    Settings saved=Util.Json.Deserialize<Settings>(Util.Json.Serialize(cfg));Yes(saved.Pins[0].Minutes==15&&saved.Pins[1].Minutes==120&&saved.Pins[2].Minutes==60);Yes(saved.Pins[1].NextUtcTicks==b2&&saved.Pins[2].NextUtcTicks==b3);
-   Eq(Util.Version,"3.1.0");
-   Shot first=new Shot(){Status="OPERATIONAL",Reviews="1",Rating="4",ReviewStars=new Dictionary<string,int>{{"a",4}}};
-   Shot second=new Shot(){Status="OPERATIONAL",Reviews="2",Rating="4.5",ReviewStars=new Dictionary<string,int>{{"a",4},{"b",5}}};
-   Yes(Util.FiveStarOnly(first,second));Yes(Util.Delta(first,second).Contains("5 estrela"));Yes(Util.Json.Deserialize<Shot>(Util.Json.Serialize(second)).ReviewStars["b"]==5);second.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(first,second));second.Status="OPERATIONAL";second.ReviewStars["b"]=4;Yes(!Util.FiveStarOnly(first,second));second.ReviewStars=null;Yes(!Util.FiveStarOnly(first,second));
-   // The reported case: the review count rises by one, and the rounded average remains unchanged.
-   long beforeUtc=new DateTime(2026,12,11,12,0,0,DateTimeKind.Utc).Ticks,afterUtc=new DateTime(2026,12,12,19,0,0,DateTimeKind.Utc).Ticks;
-   Shot oldReview=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="35",PhotoMode="PUBLIC_SAMPLE",ReadUtcTicks=beforeUtc};
-   Shot newReview=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="36",PhotoMode="PUBLIC_SAMPLE",ReadUtcTicks=afterUtc};
-   var publicData=Util.Json.Deserialize<Dictionary<string,object>>("{\"id\":\"ChIJtest\",\"userRatingCount\":36,\"reviews\":[{\"name\":\"places/ChIJtest/reviews/new\",\"publishTime\":\"2026-12-12T14:51:39.123456789Z\",\"rating\":5},{\"name\":\"places/ChIJtest/reviews/old\",\"publishTime\":\"2026-12-01T15:00:00Z\",\"rating\":1}]}");
-   MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);if(newReview.PublicReviewResult!="five")throw new Exception(newReview.PublicReviewNote);Yes(Util.FiveStarOnly(oldReview,newReview));
-   Pin pending=new Pin(){Baseline=oldReview,Current=newReview,Alert=true,Signature="Avaliações: 35 → 36",AlertText="2026-12-12 15:51:39 — Avaliações: 35 → 36"};
-   Yes(Util.PendingReviewOnly(pending));pending.AlertText+="\r\nSTATUS: OPERATIONAL → CLOSED_PERMANENTLY";Yes(!Util.PendingReviewOnly(pending));
-   newReview.Status="CLOSED_PERMANENTLY";Yes(!Util.FiveStarOnly(oldReview,newReview));newReview.Status="OPERATIONAL";
-   newReview.Reviews="37";MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);Eq(newReview.PublicReviewResult,"unknown");Yes(!Util.FiveStarOnly(oldReview,newReview));
-   newReview.Reviews="36";publicData=Util.Json.Deserialize<Dictionary<string,object>>("{\"id\":\"ChIJtest\",\"userRatingCount\":36,\"reviews\":[{\"name\":\"places/ChIJtest/reviews/new\",\"publishTime\":\"2026-12-12T14:51:39Z\",\"rating\":4}]}");
-   MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);Eq(newReview.PublicReviewResult,"other");Yes(!Util.FiveStarOnly(oldReview,newReview));
-   oldReview.Reviews="95";newReview.Reviews="96";publicData=Util.Json.Deserialize<Dictionary<string,object>>("{\"id\":\"ChIJtest\",\"userRatingCount\":96,\"reviews\":[{\"name\":\"places/ChIJtest/reviews/new\",\"publishTime\":\"2026-12-12T14:51:39Z\",\"rating\":5}]}");
-   MapsApi.EvaluatePublicReviews(oldReview,newReview,publicData);if(newReview.PublicReviewResult!="five")throw new Exception(newReview.PublicReviewNote);Yes(Util.FiveStarOnly(oldReview,newReview));
-   Shot cached=Util.Json.Deserialize<Shot>(Util.Json.Serialize(newReview));Yes(Util.FiveStarOnly(oldReview,cached));oldReview.Reviews="96";Yes(!Util.FiveStarOnly(oldReview,cached));
-   // Public page fixture reconstructed without personal data.
-   object[] rootPage=new object[7],placePage=new object[176],summary=new object[9],reviewsPage=new object[10];
-   rootPage[6]=placePage;placePage[78]="ChIJtest";placePage[4]=summary;summary[8]=96;placePage[175]=reviewsPage;reviewsPage[3]=new int[]{3,0,0,0,93};
-   object[] details=new object[16];details[0]=new int[]{5};details[15]=new object[]{new object[]{"Example"}};
-   object[] dataRow=new object[]{"review-test",new object[]{null,null,1797094299000000L,1797094299000000L},details};
-   reviewsPage[9]=new object[]{new object[]{new object[]{new object[]{dataRow}}}};
-   Shot pageShot=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="96",ReadUtcTicks=afterUtc};
-   MapsApi.ParsePublicPage(pageShot,")]}'\n"+Util.Json.Serialize(rootPage));Yes(Util.ValidStarCounts(pageShot));Yes(pageShot.PublicStarCounts[4]==93);Yes(pageShot.PublicPageReviews.Count==1);
-   Shot priorPage=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="95",PublicStarCounts=new int[]{3,0,0,0,92},ReadUtcTicks=beforeUtc};
-   Yes(MapsApi.EvaluatePublicPage(priorPage,pageShot));Eq(pageShot.PublicReviewResult,"histogram");Yes(Util.FiveStarOnly(priorPage,pageShot));
-   Shot serialized=Util.Json.Deserialize<Shot>(Util.Json.Serialize(pageShot));Yes(serialized.PublicStarCounts[4]==93&&serialized.PublicPageReviews.Count==1);
-   priorPage.PublicStarCounts=new int[]{2,0,0,0,93};Yes(MapsApi.EvaluatePublicPage(priorPage,pageShot));Eq(pageShot.PublicReviewResult,"other");Yes(!Util.FiveStarOnly(priorPage,pageShot));
-   priorPage.PublicStarCounts=new int[]{3,0,0,0,92};pageShot.Status="CLOSED_PERMANENTLY";Yes(MapsApi.EvaluatePublicPage(priorPage,pageShot));Yes(!Util.FiveStarOnly(priorPage,pageShot));pageShot.Status="OPERATIONAL";
-   priorPage.PublicStarCounts=null;pageShot.PublicReviewResult="unknown";Yes(MapsApi.EvaluatePublicPage(priorPage,pageShot));Eq(pageShot.PublicReviewResult,"five");
-   bool wrongIdentity=false;try{MapsApi.ParsePublicPage(new Shot(){Identity="ChIJwrong",Reviews="96"},Util.Json.Serialize(rootPage));}catch{wrongIdentity=true;}Yes(wrongIdentity);
-   Eq(MapsApi.PublicPreload("<link rel=preload href=\"/maps/preview/place?a=1&amp;b=2\">","https://www.google.com/maps/place/Test"),"https://www.google.com/maps/preview/place?a=1&b=2");
-   Eq(MapsApi.PublicPreload("<link href=\"https://evil.example/maps/preview/place\">","https://www.google.com/maps/place/Test"),"");
-   // v2.3: newest-sorted Place Details confirms two new five-star reviews (the reported case), photo sample noise ignored.
-   long refTicks=new DateTime(2026,12,11,12,0,0,DateTimeKind.Utc).Ticks,nowTicks=new DateTime(2026,12,12,19,0,0,DateTimeKind.Utc).Ticks;
-   long t1=(long)(new DateTime(2026,12,12,13,0,0,DateTimeKind.Utc)-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds,t0=t1-3*86400;
-   Shot refShot=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="40",PhotoMode="PUBLIC_SAMPLE",PhotoCount="10",PhotoSample="a|b",ReadUtcTicks=refTicks};
-   Shot nowShot=new Shot(){Identity="ChIJtest",Status="OPERATIONAL",Rating="4.9",Reviews="42",PhotoMode="PUBLIC_SAMPLE",PhotoCount="10",PhotoSample="a|c",ReadUtcTicks=nowTicks};
-   string newestJson="{\"status\":\"OK\",\"result\":{\"place_id\":\"ChIJtest\",\"user_ratings_total\":42,\"reviews\":[{\"rating\":5,\"time\":"+t1+"},{\"rating\":5,\"time\":"+(t1-60)+"},{\"rating\":4,\"time\":"+t0+"}]}}";
-   Yes(MapsApi.EvaluateNewestReviews(refShot,nowShot,Util.Json.Deserialize<Dictionary<string,object>>(newestJson)));Eq(nowShot.PublicReviewResult,"newest");Yes(Util.FiveStarOnly(refShot,nowShot));
-   Shot lowShot=Util.Json.Deserialize<Shot>(Util.Json.Serialize(nowShot));lowShot.PublicReviewResult="";
-   Yes(MapsApi.EvaluateNewestReviews(refShot,lowShot,Util.Json.Deserialize<Dictionary<string,object>>(newestJson.Replace("{\"rating\":5,\"time\":"+(t1-60),"{\"rating\":1,\"time\":"+(t1-60)))));Eq(lowShot.PublicReviewResult,"other");Yes(!Util.FiveStarOnly(refShot,lowShot));
-   Shot lagShot=Util.Json.Deserialize<Shot>(Util.Json.Serialize(nowShot));lagShot.PublicReviewResult="";
-   Yes(!MapsApi.EvaluateNewestReviews(refShot,lagShot,Util.Json.Deserialize<Dictionary<string,object>>("{\"status\":\"OK\",\"result\":{\"place_id\":\"ChIJtest\",\"reviews\":[{\"rating\":5,\"time\":"+t1+"}]}}")));Yes(!Util.FiveStarOnly(refShot,lagShot));
-   Yes(!MapsApi.EvaluateNewestReviews(refShot,lagShot,Util.Json.Deserialize<Dictionary<string,object>>("{\"status\":\"REQUEST_DENIED\",\"error_message\":\"x\"}")));
-   // Business Profile photos: additions allowed, removals block.
-   Yes(Util.PhotosCompatible(new Shot(){PhotoMode="GBP",PhotoSample="a|b"},new Shot(){PhotoMode="GBP",PhotoSample="a|b|c"}));
-   Yes(!Util.PhotosCompatible(new Shot(){PhotoMode="GBP",PhotoSample="a|b"},new Shot(){PhotoMode="GBP",PhotoSample="a|c"}));
+   Eq(Util.Version,"3.2.0");
    // Retroactive: a pending red alert with sample/photo/failure lines can become green; other changes cannot.
    Pin retro=new Pin(){Alert=true,Signature="x",AlertText="2026-12-12 10:00:00 — Avaliações: 40 → 42\r\nFotos: 1 imagem(ns) recém-observada(s) na amostra pública; pode ser reordenação\r\nNota individual não confirmada na amostra pública.\r\n2026-12-12 09:00:00 — FALHA DE CONSULTA (não significa fechamento): x"};
    Yes(Util.PendingReviewOnly(retro));retro.AlertText+="\r\nTelefone: 1 → 2";Yes(!Util.PendingReviewOnly(retro));
@@ -137,14 +86,16 @@ namespace IshidaMonitor {
       var lamp=(Form)type.GetField("lamp",flags).GetValue(form);
       var tray=(NotifyIcon)type.GetField("tray",flags).GetValue(form);
       // A pending red count-only event can turn the actual lamp green on the next confirmed reading.
-      oldReview.Reviews="95";var loadedCfg=(Settings)type.GetField("cfg",flags).GetValue(form);
-      var upgrade=new Pin(){Label="Marcenaria",Baseline=oldReview,Current=cached,Alert=true,Signature="Avaliações: 95 → 96",AlertText="2026-12-12 15:51:39 — Avaliações: 95 → 96"};
+      var loadedCfg=(Settings)type.GetField("cfg",flags).GetValue(form);
+      var upgrade=new Pin(){Label="Marcenaria",Baseline=apiRef,Current=ps,Alert=true,Signature="Avaliações: 95 → 96",AlertText="2026-12-12 15:51:39 — Avaliações: 95 → 96"};
       loadedCfg.Pins.Add(upgrade);
-      type.GetMethod("Apply",flags).Invoke(form,new object[]{upgrade,cached,""});
+      type.GetMethod("Apply",flags).Invoke(form,new object[]{upgrade,ps,""});
       Yes(upgrade.Alert&&upgrade.GreenAlert&&(bool)type.GetField("lampGreen",flags).GetValue(form));
       var adverse=new Pin(){Label="Outro local",Alert=true,GreenAlert=false};loadedCfg.Pins.Add(adverse);
       type.GetMethod("UpdateAlarm",flags).Invoke(form,null);Yes(!(bool)type.GetField("lampGreen",flags).GetValue(form));
-      loadedCfg.Pins.Remove(adverse);type.GetMethod("UpdateAlarm",flags).Invoke(form,null);
+      loadedCfg.Pins.Remove(adverse);var unsure=new Pin(){Label="A confirmar",Alert=true,BlueAlert=true};loadedCfg.Pins.Add(unsure);
+      type.GetMethod("UpdateAlarm",flags).Invoke(form,null);Yes((bool)type.GetField("lampBlue",flags).GetValue(form)&&!(bool)type.GetField("lampGreen",flags).GetValue(form));
+      loadedCfg.Pins.Remove(unsure);type.GetMethod("UpdateAlarm",flags).Invoke(form,null);
       Yes((bool)type.GetField("lampGreen",flags).GetValue(form));
       type.GetMethod("Collapse",flags).Invoke(form,null);
       Yes(!form.Visible&&lamp.Visible&&tray.Visible);
