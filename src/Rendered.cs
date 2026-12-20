@@ -46,13 +46,13 @@ public static class RenderedPage {
   UriBuilder ub=new UriBuilder(url);var q=HttpUtility.ParseQueryString(ub.Query);q["hl"]="pt-BR";ub.Query=q.ToString();ub.Fragment="";
   string profile=Path.Combine(Path.GetTempPath(),"IshidaMapsMonitor-render-"+Guid.NewGuid().ToString("N"));
   var psi=new ProcessStartInfo(browser,"--headless --disable-gpu --no-first-run --no-default-browser-check --disable-extensions --mute-audio --lang=pt-BR --window-size=1280,2400 "+
-   "--user-data-dir=\""+profile+"\" --virtual-time-budget=25000 --timeout=45000 --dump-dom \""+ub.Uri.AbsoluteUri+"\""){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true,StandardOutputEncoding=Encoding.UTF8};
+   "--user-data-dir=\""+profile+"\" --virtual-time-budget=40000 --timeout=60000 --dump-dom \""+ub.Uri.AbsoluteUri+"\""){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true,StandardOutputEncoding=Encoding.UTF8};
   try{
    using(Process p=Process.Start(psi)){
     StringBuilder html=new StringBuilder();object gate=new object();
     p.OutputDataReceived+=delegate(object s,DataReceivedEventArgs e){if(e.Data!=null)lock(gate){if(html.Length<8000000)html.AppendLine(e.Data);}};
     p.ErrorDataReceived+=delegate{};p.BeginOutputReadLine();p.BeginErrorReadLine();
-    DateTime limit=DateTime.UtcNow.AddSeconds(75);
+    DateTime limit=DateTime.UtcNow.AddSeconds(95);
     while(!p.WaitForExit(500)){
      if(cancel.IsCancellationRequested||DateTime.UtcNow>limit){try{p.Kill();}catch{}cancel.ThrowIfCancellationRequested();throw new Exception("Tempo esgotado ao renderizar a página.");}
     }
@@ -124,8 +124,22 @@ public static class RenderedPage {
    String.Join("; ",s.RenderedReviews.Select(x=>x.Stars+"★ "+x.When).ToArray())+".";
   return s;
  }
+ // The overview loads the review block lazily (it never renders in the invisible browser): open the "Avaliações" tab
+ // directly by adding !9m1!1b1 to the place data, as Google Maps itself does when that tab is clicked.
+ public static string ReviewsTabUrl(string url){
+  if(String.IsNullOrEmpty(url)||url.Contains("!9m1!1b1"))return url??"";
+  Match d=Regex.Match(url,@"/data=([^?#/]*)");if(!d.Success)return url;
+  List<string> t=d.Groups[1].Value.Split(new char[]{'!'},StringSplitOptions.RemoveEmptyEntries).ToList();
+  int four=-1,three=-1;for(int i=0;i<t.Count;i++){if(four<0&&Regex.IsMatch(t[i],@"^4m\d+$"))four=i;else if(four>=0&&three<0&&Regex.IsMatch(t[i],@"^3m\d+$")){three=i;break;}}
+  if(four<0||three!=four+1)return url;
+  int n=Int32.Parse(t[three].Substring(2)),m=Int32.Parse(t[four].Substring(2));if(three+n>=t.Count)return url;
+  // Insert in field-number order among the direct children of the 3m block (Google writes !9m1!1b1 before !16s).
+  int at=three+1+n;for(int i=three+1;i<three+1+n;){Match f=Regex.Match(t[i],@"^(\d+)([a-z])(\d*)");if(!f.Success)return url;if(Int32.Parse(f.Groups[1].Value)>9){at=i;break;}i+=f.Groups[2].Value=="m"&&f.Groups[3].Value!=""?1+Int32.Parse(f.Groups[3].Value):1;}
+  t.Insert(at,"1b1");t.Insert(at,"9m1");t[three]="3m"+(n+2);t[four]="4m"+(m+2);
+  return url.Substring(0,d.Groups[1].Index)+"!"+String.Join("!",t.ToArray())+url.Substring(d.Groups[1].Index+d.Groups[1].Length);
+ }
  public static Shot Snapshot(string resolved,string identity,CancellationToken cancel){
-  string html=Dump(resolved,cancel);
+  string html=Dump(ReviewsTabUrl(resolved),cancel);
   Shot s=Parse(html,Identity(resolved,identity),resolved);
   if(s.PublicStarCounts==null){
    try{Directory.CreateDirectory(Util.Root);File.WriteAllText(Path.Combine(Util.Root,"render-falha.html"),html,new UTF8Encoding(false));}catch{}

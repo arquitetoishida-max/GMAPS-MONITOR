@@ -40,7 +40,13 @@ namespace IshidaMonitor {
    long b2=p2.NextUtcTicks,b3=p3.NextUtcTicks;Util.SetPinInterval(p1,15,now);cfg.Minutes=300;
    Yes(p1.Minutes==15&&p2.Minutes==120&&p3.Minutes==60&&p2.NextUtcTicks==b2&&p3.NextUtcTicks==b3);
    Settings saved=Util.Json.Deserialize<Settings>(Util.Json.Serialize(cfg));Yes(saved.Pins[0].Minutes==15&&saved.Pins[1].Minutes==120&&saved.Pins[2].Minutes==60);Yes(saved.Pins[1].NextUtcTicks==b2&&saved.Pins[2].NextUtcTicks==b3);
-   Eq(Util.Version,"3.2.0");
+   Eq(Util.Version,"3.2.1");
+   // Reviews tab URL, checked against the URL Google Maps itself produced when the tab was clicked (20/12/2026).
+   Eq(RenderedPage.ReviewsTabUrl("https://www.google.com/maps/place/Ishida+Arquitetura+-+Arquiteto+Gabriel+Noboru+Ishida/@-23.6317334,-46.7381793,15z/data=!4m6!3m5!1s0x94ce42c586a53629:0x9df948f82c03b663!8m2!3d-23.6242186!4d-46.7289165!16s%2Fg%2F11dfj15jb4?entry=ttu&hl=pt-BR"),
+      "https://www.google.com/maps/place/Ishida+Arquitetura+-+Arquiteto+Gabriel+Noboru+Ishida/@-23.6317334,-46.7381793,15z/data=!4m8!3m7!1s0x94ce42c586a53629:0x9df948f82c03b663!8m2!3d-23.6242186!4d-46.7289165!9m1!1b1!16s%2Fg%2F11dfj15jb4?entry=ttu&hl=pt-BR");
+   Eq(RenderedPage.ReviewsTabUrl("https://www.google.com/maps/place/G/@-23.6,-46.7,17z/data=!3m1!4b1!4m6!3m5!1s0xabb1d2ec0a6f8da3:0xf787632dd1b97a2e!8m2!3d-23.62!4d-46.72!16s%2Fg%2F11l6mbwb8z?entry=ttu"),
+      "https://www.google.com/maps/place/G/@-23.6,-46.7,17z/data=!3m1!4b1!4m8!3m7!1s0xabb1d2ec0a6f8da3:0xf787632dd1b97a2e!8m2!3d-23.62!4d-46.72!9m1!1b1!16s%2Fg%2F11l6mbwb8z?entry=ttu");
+   Eq(RenderedPage.ReviewsTabUrl("https://maps.google.com/?cid=1110"),"https://maps.google.com/?cid=1110");
    // Retroactive: a pending red alert with sample/photo/failure lines can become green; other changes cannot.
    Pin retro=new Pin(){Alert=true,Signature="x",AlertText="2026-12-12 10:00:00 — Avaliações: 40 → 42\r\nFotos: 1 imagem(ns) recém-observada(s) na amostra pública; pode ser reordenação\r\nNota individual não confirmada na amostra pública.\r\n2026-12-12 09:00:00 — FALHA DE CONSULTA (não significa fechamento): x"};
    Yes(Util.PendingReviewOnly(retro));retro.AlertText+="\r\nTelefone: 1 → 2";Yes(!Util.PendingReviewOnly(retro));

@@ -1,7 +1,7 @@
 # GMAPS-MONITOR
 Desktop app to surveil your googlemaps pin, if some mf change it trying to ruin your life.
 
-## Ishida Maps Monitor v3.2.0
+## Ishida Maps Monitor v3.2.1
 
 Aplicativo desktop **Windows 7 SP1, 10 e 11, x64** (requer .NET Framework 4.8 e Chrome ou Edge instalado). Não usa nenhuma API do Google: sem chave, sem cota, sem cobrança.
 
@@ -22,6 +22,7 @@ O GitHub Actions (aba **Actions → Windows x64 build**) compila, roda os testes
 - **Salvar status** grava a referência com a distribuição por estrelas; a partir dela a comparação é exata.
 
 ### Histórico
+- v3.2.1: a página é aberta direto na aba "Avaliações" (o resumo da visão geral carrega tarde demais no navegador invisível); mais tempo de carregamento.
 - v3.2.0: removido todo o código, configuração e credencial de API do Google; credenciais antigas são apagadas do arquivo de configuração ao abrir.
 - v3.1.0: leitura isolada ao setor de avaliações.
 - v3.0.0: leitura pela página renderizada; sirene azul.
