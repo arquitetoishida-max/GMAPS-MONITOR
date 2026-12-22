@@ -24,9 +24,9 @@ using System.Reflection;
 [assembly: AssemblyDescription("Monitor independente de locais no Google Maps")]
 [assembly: AssemblyCompany("Ishida")]
 [assembly: AssemblyProduct("Ishida Maps Monitor")]
-[assembly: AssemblyVersion("3.2.3.0")]
-[assembly: AssemblyFileVersion("3.2.3.0")]
-[assembly: AssemblyInformationalVersion("3.2.3")]
+[assembly: AssemblyVersion("3.3.0.0")]
+[assembly: AssemblyFileVersion("3.3.0.0")]
+[assembly: AssemblyInformationalVersion("3.3.0")]
 
 namespace IshidaMonitor {
 public class Shot {
@@ -290,7 +290,7 @@ foreach(Pin p in cfg.Pins){if(p.Minutes<=0)p.Minutes=cfg.Minutes;if(p.NextUtcTic
   if(exit)return;
   if(!running&&!validating&&cfg.Pins.Exists(delegate(Pin p){return Util.Due(p,DateTime.UtcNow);}))Scan();
   if(validating)SetClock("Validando o link do local…");
-  else if(running)SetClock("Lendo as páginas do Google Maps (Chrome invisível)…");
+  else if(running)SetClock("Lendo as avaliações no Google Maps (janela minimizada do Chrome)…");
   else if(cfg.Pins.Count==0)SetClock("Cole um link do Google Maps e clique Adicionar este local.");
   else {long next=DateTime.MaxValue.Ticks;double calls=0;foreach(Pin p in cfg.Pins){next=Math.Min(next,p.NextUtcTicks);calls+=1440.0/Util.Interval(p,cfg.Minutes);}SetClock("Próxima: "+(next<=0?"agora":new DateTime(next,DateTimeKind.Utc).ToLocalTime().ToString("HH:mm:ss"))+"  •  ~"+Math.Ceiling(calls)+" leituras/dia");}
  }

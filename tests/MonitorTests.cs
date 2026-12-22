@@ -40,7 +40,7 @@ namespace IshidaMonitor {
    long b2=p2.NextUtcTicks,b3=p3.NextUtcTicks;Util.SetPinInterval(p1,15,now);cfg.Minutes=300;
    Yes(p1.Minutes==15&&p2.Minutes==120&&p3.Minutes==60&&p2.NextUtcTicks==b2&&p3.NextUtcTicks==b3);
    Settings saved=Util.Json.Deserialize<Settings>(Util.Json.Serialize(cfg));Yes(saved.Pins[0].Minutes==15&&saved.Pins[1].Minutes==120&&saved.Pins[2].Minutes==60);Yes(saved.Pins[1].NextUtcTicks==b2&&saved.Pins[2].NextUtcTicks==b3);
-   Eq(Util.Version,"3.2.3");
+   Eq(Util.Version,"3.3.0");
    // Reviews tab URL, checked against the URL Google Maps itself produced when the tab was clicked (20/12/2026).
    Eq(RenderedPage.ReviewsTabUrl("https://www.google.com/maps/place/Ishida+Arquitetura+-+Arquiteto+Gabriel+Noboru+Ishida/@-23.6317334,-46.7381793,15z/data=!4m6!3m5!1s0x94ce42c586a53629:0x9df948f82c03b663!8m2!3d-23.6242186!4d-46.7289165!16s%2Fg%2F11dfj15jb4?entry=ttu&hl=pt-BR"),
       "https://www.google.com/maps/place/Ishida+Arquitetura+-+Arquiteto+Gabriel+Noboru+Ishida/@-23.6317334,-46.7381793,15z/data=!4m8!3m7!1s0x94ce42c586a53629:0x9df948f82c03b663!8m2!3d-23.6242186!4d-46.7289165!9m1!1b1!16s%2Fg%2F11dfj15jb4?entry=ttu&hl=pt-BR");

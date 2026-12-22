@@ -12,8 +12,7 @@ using Microsoft.Win32;
 
 namespace IshidaMonitor {
 public class RenderedReview { public string Id=""; public int Stars; public string When=""; public double MinHours=-1,MaxHours=-1; }
-// Opens the public pin page in the Chrome (or Edge) already installed, headless and with a temporary profile,
-// and reads the rendered HTML: star distribution and the visible review cards (stars + relative date).
+// Reads the review sector of the public pin page rendered by the installed Chrome/Edge (see VisibleChrome).
 public static class RenderedPage {
  public const string Engine="3.2";
  public static DateTime Cutoff(Shot baseline){
@@ -39,26 +38,6 @@ public static class RenderedPage {
   foreach(string b in new string[]{pf,pf86,local}){if(b=="")continue;list.Add(Path.Combine(b,@"Google\Chrome\Application\chrome.exe"));list.Add(Path.Combine(b,@"Microsoft\Edge\Application\msedge.exe"));}
   foreach(string p in list)try{if(File.Exists(p))return p;}catch{}
   return "";
- }
- public static string Dump(string url,CancellationToken cancel){
-  if(!Util.ValidLink(url))throw new Exception("Link inválido para renderização.");
-  string browser=FindBrowser();if(browser=="")throw new Exception("Chrome ou Edge não encontrado no computador.");
-  UriBuilder ub=new UriBuilder(url);var q=HttpUtility.ParseQueryString(ub.Query);q["hl"]="pt-BR";ub.Query=q.ToString();ub.Fragment="";
-  string profile=Path.Combine(Path.GetTempPath(),"IshidaMapsMonitor-render-"+Guid.NewGuid().ToString("N"));
-  var psi=new ProcessStartInfo(browser,"--headless --disable-gpu --no-first-run --no-default-browser-check --disable-extensions --mute-audio --lang=pt-BR --window-size=1280,2400 "+
-   "--user-data-dir=\""+profile+"\" --virtual-time-budget=40000 --timeout=60000 --dump-dom \""+ub.Uri.AbsoluteUri+"\""){UseShellExecute=false,RedirectStandardOutput=true,RedirectStandardError=true,CreateNoWindow=true,StandardOutputEncoding=Encoding.UTF8};
-  try{
-   using(Process p=Process.Start(psi)){
-    StringBuilder html=new StringBuilder();object gate=new object();
-    p.OutputDataReceived+=delegate(object s,DataReceivedEventArgs e){if(e.Data!=null)lock(gate){if(html.Length<8000000)html.AppendLine(e.Data);}};
-    p.ErrorDataReceived+=delegate{};p.BeginOutputReadLine();p.BeginErrorReadLine();
-    DateTime limit=DateTime.UtcNow.AddSeconds(95);
-    while(!p.WaitForExit(500)){
-     if(cancel.IsCancellationRequested||DateTime.UtcNow>limit){try{p.Kill();}catch{}cancel.ThrowIfCancellationRequested();throw new Exception("Tempo esgotado ao renderizar a página.");}
-    }
-    p.WaitForExit();lock(gate)return html.ToString();
-   }
-  }finally{try{if(Directory.Exists(profile))Directory.Delete(profile,true);}catch{}}
  }
  static int Num(string s){int n;return Int32.TryParse(Regex.Replace(s??"",@"[^\d]",""),NumberStyles.Integer,CultureInfo.InvariantCulture,out n)?n:-1;}
  // "5 estrelas, 90.351 avaliações" (one per star row)
@@ -141,7 +120,10 @@ public static class RenderedPage {
   return url.Substring(0,d.Groups[1].Index)+"!"+String.Join("!",t.ToArray())+url.Substring(d.Groups[1].Index+d.Groups[1].Length);
  }
  public static Shot Snapshot(string resolved,string identity,CancellationToken cancel){
-  string html=Dump(ReviewsTabUrl(resolved),cancel);
+  if(!Util.ValidLink(resolved))throw new Exception("Link inválido para leitura.");
+  string url=ReviewsTabUrl(resolved);UriBuilder ub=new UriBuilder(url);var q=HttpUtility.ParseQueryString(ub.Query);q["hl"]="pt-BR";ub.Query=q.ToString();
+  // Wait until the review sector and at least one review card (when the place has reviews) are on the page.
+  string html=VisibleChrome.Dump(ub.Uri.AbsoluteUri,delegate(string h){int[] hist=Histogram(ReviewSector(h));return hist!=null&&(hist.Sum()==0||h.Contains("data-review-id"));},cancel);
   Shot s=Parse(html,Identity(resolved,identity),resolved);
   if(s.PublicStarCounts==null){
    try{Directory.CreateDirectory(Util.Root);File.WriteAllText(Path.Combine(Util.Root,"render-falha.html"),html,new UTF8Encoding(false));}catch{}
