@@ -40,7 +40,7 @@ namespace IshidaMonitor {
    long b2=p2.NextUtcTicks,b3=p3.NextUtcTicks;Util.SetPinInterval(p1,15,now);cfg.Minutes=300;
    Yes(p1.Minutes==15&&p2.Minutes==120&&p3.Minutes==60&&p2.NextUtcTicks==b2&&p3.NextUtcTicks==b3);
    Settings saved=Util.Json.Deserialize<Settings>(Util.Json.Serialize(cfg));Yes(saved.Pins[0].Minutes==15&&saved.Pins[1].Minutes==120&&saved.Pins[2].Minutes==60);Yes(saved.Pins[1].NextUtcTicks==b2&&saved.Pins[2].NextUtcTicks==b3);
-   Eq(Util.Version,"3.2.2");
+   Eq(Util.Version,"3.2.3");
    // Reviews tab URL, checked against the URL Google Maps itself produced when the tab was clicked (20/12/2026).
    Eq(RenderedPage.ReviewsTabUrl("https://www.google.com/maps/place/Ishida+Arquitetura+-+Arquiteto+Gabriel+Noboru+Ishida/@-23.6317334,-46.7381793,15z/data=!4m6!3m5!1s0x94ce42c586a53629:0x9df948f82c03b663!8m2!3d-23.6242186!4d-46.7289165!16s%2Fg%2F11dfj15jb4?entry=ttu&hl=pt-BR"),
       "https://www.google.com/maps/place/Ishida+Arquitetura+-+Arquiteto+Gabriel+Noboru+Ishida/@-23.6317334,-46.7381793,15z/data=!4m8!3m7!1s0x94ce42c586a53629:0x9df948f82c03b663!8m2!3d-23.6242186!4d-46.7289165!9m1!1b1!16s%2Fg%2F11dfj15jb4?entry=ttu&hl=pt-BR");
@@ -82,6 +82,9 @@ namespace IshidaMonitor {
    ia.Identity="ChIJia";RenderedPage.CheckReviews(iaRef,ia);Eq(ia.PublicReviewResult,"rendered");Yes(Util.FiveStarOnly(iaRef,ia));
    Shot iaRef2=Util.Json.Deserialize<Shot>(Util.Json.Serialize(iaRef));iaRef2.PublicStarCounts=new int[]{1,0,0,1,33};Shot ia2=RenderedPage.Parse(real,"ChIJia","https://www.google.com/maps/place/x");ia2.Identity="ChIJia";RenderedPage.CheckReviews(iaRef2,ia2);Eq(ia2.PublicReviewResult,"histogram");
    iaRef2.PublicStarCounts=new int[]{0,0,0,1,34};ia2.PublicReviewResult="";RenderedPage.CheckReviews(iaRef2,ia2);Eq(ia2.PublicReviewResult,"other");
+   // English page (browser language not Portuguese).
+   Shot en=RenderedPage.Parse("<table><tr aria-label=\"5 stars, 34 reviews\"></tr><tr aria-label=\"4 stars, 1 review\"></tr><tr aria-label=\"3 stars, 0 reviews\"></tr><tr aria-label=\"2 stars, 0 reviews\"></tr><tr aria-label=\"1 stars, 1 review\"></tr></table><span aria-label=\"4.9 stars\"></span><div data-review-id=\"ChdDSUhNMG9nS0VJQ0FnSUR1ajhfZ0V3EAE\"><span aria-label=\"5 stars\"></span><span>a week ago</span></div>","x","https://www.google.com/maps/place/x");
+   Eq(en.Reviews,"36");Eq(en.Rating,"4.9");Yes(en.RenderedReviews.Count==1&&en.RenderedReviews[0].MinHours==168&&en.RenderedReviews[0].Stars==5);
    string oldRoot=Util.Root,oldFile=Util.FileName;
    string temp=System.IO.Path.Combine(System.IO.Path.GetTempPath(),"IshidaMonitorTest-"+Guid.NewGuid().ToString("N"));
    try{

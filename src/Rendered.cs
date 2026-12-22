@@ -64,7 +64,7 @@ public static class RenderedPage {
  // "5 estrelas, 90.351 avaliações" (one per star row)
  public static int[] Histogram(string html){
   int[] c=new int[5];bool[] seen=new bool[5];
-  foreach(Match m in Regex.Matches(html,@"aria-label=""\s*([1-5])\s+estrelas?,\s*([\d\.\s ]+)\s+(?:avaliaç(?:ão|ões)|comentários?)\s*""",RegexOptions.IgnoreCase)){
+  foreach(Match m in Regex.Matches(html,@"aria-label=""\s*([1-5])\s+(?:estrelas?|stars?),\s*([\d\.,\s\u00a0]+)\s+(?:avaliaç(?:ão|ões)|comentários?|reviews?)\s*""",RegexOptions.IgnoreCase)){
    int star=Int32.Parse(m.Groups[1].Value)-1;if(seen[star])continue;int n=Num(m.Groups[2].Value);if(n<0)continue;c[star]=n;seen[star]=true;
   }
   return seen.All(x=>x)?c:null;
@@ -72,7 +72,9 @@ public static class RenderedPage {
  // Age interval in hours for Portuguese relative dates ("4 dias atrás", "uma semana atrás", "há 2 horas").
  public static bool Age(string text,out double min,out double max){
   min=max=-1;string t=HttpUtility.HtmlDecode(text??"").ToLowerInvariant().Replace("editado","").Trim();
-  if(Regex.IsMatch(t,@"agora|segundos?")){min=0;max=1;return true;}
+  if(Regex.IsMatch(t,@"agora|segundos?|just now|seconds?")){min=0;max=1;return true;}
+  t=Regex.Replace(t,@"\ban?\s+(?=(minute|hour|day|week|month|year))","1 ");
+  t=Regex.Replace(t,@"(\d+)\s+(minute|hour|day|week|month|year)s?\s+ago",g=>g.Groups[1].Value+" "+(g.Groups[2].Value=="minute"?"minuto":g.Groups[2].Value=="hour"?"hora":g.Groups[2].Value=="day"?"dia":g.Groups[2].Value=="week"?"semana":g.Groups[2].Value=="month"?"mês":"ano"));
   Match m=Regex.Match(t,@"(\d+|uma?|um)\s+(minuto|hora|dia|semana|m[eê]s|meses|ano)s?");if(!m.Success)return false;
   int n=Char.IsDigit(m.Groups[1].Value[0])?Int32.Parse(m.Groups[1].Value):1;string u=m.Groups[2].Value;
   bool month=u.StartsWith("m")&&!u.StartsWith("minuto");
@@ -86,8 +88,8 @@ public static class RenderedPage {
   foreach(Match m in Regex.Matches(html,@"data-review-id=""([^""]{6,200})"""))if(seen.Add(m.Groups[1].Value))ids.Add(new KeyValuePair<string,int>(m.Groups[1].Value,m.Index));
   for(int i=0;i<ids.Count;i++){
    int end=i+1<ids.Count?ids[i+1].Value:Math.Min(html.Length,ids[i].Value+60000);string seg=html.Substring(ids[i].Value,end-ids[i].Value);
-   Match st=Regex.Match(seg,@"aria-label=""\s*([1-5])\s+estrelas?\s*""",RegexOptions.IgnoreCase);
-   Match tm=Regex.Match(seg,@">\s*((?:editado\s+)?(?:há\s+)?(?:\d+|uma?|um)\s+(?:minuto|hora|dia|semana|m[eê]s|meses|ano)s?(?:\s+atrás)?|agora mesmo)\s*<",RegexOptions.IgnoreCase);
+   Match st=Regex.Match(seg,@"aria-label=""\s*([1-5])\s+(?:estrelas?|stars?)\s*""",RegexOptions.IgnoreCase);
+   Match tm=Regex.Match(seg,@">\s*((?:editado\s+|edited\s+)?(?:há\s+)?(?:\d+|uma?|um|an?)\s+(?:minuto|hora|dia|semana|m[eê]s|meses|ano|minute|hour|day|week|month|year)s?(?:\s+atrás|\s+ago)?|agora mesmo|just now)\s*<",RegexOptions.IgnoreCase);
    if(!st.Success||!tm.Success)continue;double a,b;if(!Age(tm.Groups[1].Value,out a,out b))continue;
    list.Add(new RenderedReview(){Id=Util.Hash(ids[i].Key),Stars=Int32.Parse(st.Groups[1].Value),When=tm.Groups[1].Value.Trim(),MinHours=a,MaxHours=b});
   }
@@ -99,7 +101,7 @@ public static class RenderedPage {
   if(!String.IsNullOrEmpty(existing))return existing;string id=Links.PlaceIdFromLink(resolved);if(id!="")return id;string cid=Links.Cid(resolved);if(cid!="")return "cid:"+cid;
   Uri u;return Uri.TryCreate(resolved,UriKind.Absolute,out u)?"url:"+Util.Hash(u.AbsolutePath):"";
  }
- static readonly Regex HistLabel=new Regex(@"aria-label=""\s*[1-5]\s+estrelas?,\s*[\d\.\s\u00a0]+\s+(?:avaliaç(?:ão|ões)|comentários?)\s*""",RegexOptions.IgnoreCase);
+ static readonly Regex HistLabel=new Regex(@"aria-label=""\s*[1-5]\s+(?:estrelas?|stars?),\s*[\d\.,\s\u00a0]+\s+(?:avaliaç(?:ão|ões)|comentários?|reviews?)\s*""",RegexOptions.IgnoreCase);
  // Only the review sector: from the star histogram ("Resumo de avaliações") to the end of the review cards.
  public static string ReviewSector(string html){
   Match m=HistLabel.Match(html??"");if(!m.Success)return "";
@@ -117,7 +119,7 @@ public static class RenderedPage {
   int[] h=Histogram(sector);
   if(h!=null){
    s.PublicStarCounts=h;s.Reviews=h.Sum().ToString(CultureInfo.InvariantCulture);
-   Match r=Regex.Match(sector,@"aria-label=""\s*(\d)[,\.](\d)\s+estrelas?\s*""");if(r.Success)s.Rating=r.Groups[1].Value+"."+r.Groups[2].Value;
+   Match r=Regex.Match(sector,@"aria-label=""\s*(\d)[,\.](\d)\s+(?:estrelas?|stars?)\s*""");if(r.Success)s.Rating=r.Groups[1].Value+"."+r.Groups[2].Value;
   }
   s.RenderedReviews=Reviews(sector);
   s.RenderedNote="Setor de avaliações: "+(h==null?"distribuição não encontrada":String.Join(" | ",h.Select((x,i)=>(i+1)+"★ "+x).ToArray())+" (total "+s.Reviews+(s.Rating==""?"":", média "+s.Rating)+")")+"; "+s.RenderedReviews.Count+" avaliações visíveis: "+
