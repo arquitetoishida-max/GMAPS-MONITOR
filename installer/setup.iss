@@ -1,11 +1,11 @@
 ﻿#define AppName "Ishida Maps Monitor"
-#define AppVersion "3.2.1"
+#define AppVersion "3.2.2"
 [Setup]
 AppId={{65CF9DCC-71FB-49F2-8311-14F671F7494F}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher=Ishida
-VersionInfoVersion=3.2.1.0
+VersionInfoVersion=3.2.2.0
 VersionInfoDescription=Ishida Maps Monitor — Instalador
 VersionInfoCompany=Ishida
 DefaultDirName={autopf}\Ishida Maps Monitor
@@ -26,7 +26,6 @@ ArchitecturesInstallIn64BitMode=x64
 CloseApplications=yes
 RestartApplications=no
 SetupMutex=Local\IshidaMapsMonitor_Setup_v1
-AppMutex=Local\IshidaMapsMonitor_v1
 [Languages]
 Name: "brazilianportuguese"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 [Tasks]
@@ -42,60 +41,27 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [Run]
 Filename: "{app}\IshidaMapsMonitor.exe"; Description: "Abrir Ishida Maps Monitor"; Flags: nowait postinstall skipifsilent
 [Code]
-var
-  PreviousExe, InstalledExe: String;
-  UpgradeCompleted: Boolean;
-
 procedure CurStepChanged(CurStep: TSetupStep);
 var
-  Candidate: String;
-  Index: Integer;
+  ResultCode, Attempt: Integer;
+  AppDir: String;
 begin
   if CurStep = ssInstall then
   begin
-    { Move the previous binary out of the final filename before extraction.
-      A unique sibling backup avoids MoveFile ERROR_ALREADY_EXISTS (183).
-      User data lives outside the installation folder and is not touched. }
-    if CheckForMutexes('Local\IshidaMapsMonitor_v1') then
-      RaiseException('Encerre o Ishida Maps Monitor pela bandeja e tente novamente.');
-    InstalledExe := ExpandConstant('{app}\IshidaMapsMonitor.exe');
-    if FileExists(InstalledExe) then
+    { Clean install: close every running copy of the monitor (installed or portable),
+      then delete the whole installation folder before copying the new files.
+      User data (%LOCALAPPDATA%\Ishida Maps Monitor) is outside this folder and is kept. }
+    Exec(ExpandConstant('{sys}\taskkill.exe'), '/F /T /IM IshidaMapsMonitor.exe', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+    AppDir := ExpandConstant('{app}');
+    for Attempt := 1 to 10 do
     begin
-      Candidate := InstalledExe + '.upgrade.bak';
-      Index := 0;
-      while FileExists(Candidate) or DirExists(Candidate) do
-      begin
-        Index := Index + 1;
-        Candidate := InstalledExe + '.upgrade.' + IntToStr(Index) + '.bak';
-      end;
-      if not RenameFile(InstalledExe, Candidate) then
-        RaiseException('Nao foi possivel reservar o executavel anterior. Encerre o monitor e tente novamente.');
-      PreviousExe := Candidate;
-      Log('Previous executable reserved: ' + PreviousExe);
+      if not DirExists(AppDir) then Break;
+      DelTree(AppDir, True, True, True);
+      if DirExists(AppDir) then Sleep(500);
     end;
-  end
-  else if CurStep = ssDone then
-    UpgradeCompleted := True;
-end;
-
-procedure DeinitializeSetup;
-begin
-  if PreviousExe <> '' then
-  begin
-    if UpgradeCompleted and FileExists(InstalledExe) then
-    begin
-      if not DeleteFile(PreviousExe) then
-        Log('Previous executable backup preserved: ' + PreviousExe);
-    end
-    else if not FileExists(InstalledExe) then
-    begin
-      if not RenameFile(PreviousExe, InstalledExe) then
-        Log('Could not restore previous executable; backup preserved: ' + PreviousExe)
-      else
-        Log('Previous executable restored.');
-    end
-    else
-      Log('Installation did not complete; previous executable backup preserved: ' + PreviousExe);
+    if DirExists(AppDir) then
+      RaiseException('Nao foi possivel apagar a pasta ' + AppDir + '. Feche o Ishida Maps Monitor (e o antivirus, se estiver bloqueando) e tente novamente.');
+    Log('Installation folder deleted: ' + AppDir);
   end;
 end;
 function InitializeSetup(): Boolean;
