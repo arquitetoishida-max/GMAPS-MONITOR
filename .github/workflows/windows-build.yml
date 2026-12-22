@@ -53,14 +53,14 @@ jobs:
           if ($first.ExitCode -ne 0) { throw "Fresh install failed: $($first.ExitCode)" }
           if ((Get-FileHash $exe).Hash -ne $expected) { throw 'Fresh executable mismatch.' }
           Set-Content -LiteralPath $exe -Value 'old executable placeholder'
-          $backup = $exe + '.upgrade.bak'
-          Set-Content -LiteralPath $backup -Value 'preserve existing backup'
+          $leftover = Join-Path $target 'leftover-from-old-version.txt'
+          Set-Content -LiteralPath $leftover -Value 'must be deleted'
           $second = Start-Process $setup -ArgumentList $args -Wait -PassThru
           if ($second.ExitCode -ne 0) { throw "Upgrade failed: $($second.ExitCode)" }
           if ((Get-FileHash $exe).Hash -ne $expected) { throw 'Upgrade executable mismatch.' }
           if ((Get-Content -Raw $sentinel).Trim() -ne 'preserve local data') { throw 'Local data changed.' }
-          if ((Get-Content -Raw $backup).Trim() -ne 'preserve existing backup') { throw 'Existing backup changed.' }
-          if (Test-Path ($exe + '.upgrade.1.bak')) { throw 'Successful upgrade did not remove its temporary backup.' }
+          if (Test-Path $leftover) { throw 'Installation folder was not deleted before installing.' }
+          if ((Get-ChildItem $target -File | Where-Object { $_.Name -notlike 'unins*' -and $_.Name -ne 'IshidaMapsMonitor.exe' }).Count -ne 0) { throw 'Unexpected files left in the installation folder.' }
       - name: Package checksums
         shell: powershell
         run: Get-FileHash dist\IshidaMapsMonitor*.exe -Algorithm SHA256 | Format-Table -AutoSize | Out-File dist\SHA256.txt -Encoding utf8
